@@ -35,7 +35,7 @@ const DISPLAY_TIMEOUT = 2000;
  *
  * 只做三件事：发字符串、把收到的字符串交给订阅者、维护订阅者集合。
  * 不在这里解析 JSON，也不在这里加 LSP 帧头——两件事 lsp-client 都会做，
- * 重复做只会让两边的约定互相打架。
+ * 重复做只会让两边的约定互相产生冲突。
  */
 class WebSocketTransport implements Transport {
   private handlers = new Set<(value: string) => void>();

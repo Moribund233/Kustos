@@ -11,7 +11,7 @@ import type { Extension } from "@codemirror/state";
  * 于是同一处界面出现两种灰阶。走 var() 后编辑器与其余界面共用一条色带，
  * 后续换主题也只需覆盖令牌，不必再改这个文件。
  *
- * 琥珀只留给光标与当前行，语法色偏冷，避免与琥珀的行动语义打架。
+ * 琥珀只留给光标与当前行，语法色偏冷，避免与琥珀的行动语义产生冲突。
  */
 export const kustosDarkTheme: Extension = EditorView.theme(
   {

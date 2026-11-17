@@ -219,7 +219,7 @@ export function ChatPage() {
         queryClient.setQueryData<MessagesPage>(["messages", incoming.room_id, ""], (old) =>
           old ? mergeMessage(old, incoming) : old,
         );
-        // 正在看的房间收到别人的消息：立即回执已读，避免徽标和列表打架
+        // 正在看的房间收到别人的消息：立即回执已读，避免徽标和列表产生冲突
         if (event.type === "chat_message") markRoomRead(incoming.room_id);
         return;
       }

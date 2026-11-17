@@ -28,7 +28,7 @@ describe("cacheKeyFor", () => {
   });
 
   it("工作副本与代码相关的东西不缓存", () => {
-    // 它们要么本机能现算（git 状态），要么来自磁盘；缓存一份会与真实文件打架。
+    // 它们要么本机能现算（git 状态），要么来自磁盘；缓存一份会与真实文件产生冲突。
     expect(cacheKeyFor(["working-copy", "list"])).toBeNull();
     expect(cacheKeyFor(["code", "tree", "/src"])).toBeNull();
     expect(cacheKeyFor(["git-status"])).toBeNull();

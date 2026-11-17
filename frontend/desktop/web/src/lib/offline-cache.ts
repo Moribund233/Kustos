@@ -139,7 +139,7 @@ export function cacheableQueries(qc: QueryClient): Map<string, string> {
  *
  * 只认 Inbox、PR、Issue 三类只读列表与详情。工作副本与代码相关的东西
  * **刻意不缓存**：它们要么是本机就能现算的（git 状态），要么内容来自磁盘，
- * 缓存一份反而会与真实文件打架。
+ * 缓存一份反而会与真实文件产生冲突。
  */
 export function cacheKeyFor(queryKey: readonly unknown[]): string | null {
   const [head, second] = queryKey;
