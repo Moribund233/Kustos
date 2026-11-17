@@ -238,7 +238,7 @@ async def test_update_user_not_found(async_db: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_delete_user(async_db: AsyncSession):
-    """测试删除用户"""
+    """测试删除用户：软删除，账号停用但记录保留"""
     # 创建测试用户
     user_data = {
         "username": "deletetest",
@@ -247,18 +247,40 @@ async def test_delete_user(async_db: AsyncSession):
     }
     created = await user_service.create_user(user_data, async_db)
     user_id = created["id"]
-    
+
     # 删除用户
     result = await user_service.delete_user(user_id, async_db)
-    
+
     # 验证结果
-    assert result["message"] == "User deleted successfully"
-    
-    # 验证用户已被删除
-    with pytest.raises(NotFoundException):
-        await user_service.get_user_by_id(user_id, async_db)
-    
+    assert result["message"] == "User deactivated successfully"
+
+    # 记录仍在，只是被停用（历史 PR / 评审 / 活动仍要能显示作者）
+    deactivated = await user_service.get_user_by_id(user_id, async_db)
+    assert deactivated.is_active is False
+
+    # 重复删除幂等
+    again = await user_service.delete_user(user_id, async_db)
+    assert again["message"] == "User deactivated successfully"
+
     print("✓ test_delete_user 通过")
+
+
+@pytest.mark.asyncio
+async def test_delete_user_blocks_relogin(async_db: AsyncSession):
+    """停用后的账号不允许再登录（软删除的生效点）"""
+    created = await user_service.create_user(
+        {"username": "deactlogin", "email": "deactlogin@example.com", "password": "pass123"},
+        async_db,
+    )
+    await user_service.delete_user(created["id"], async_db)
+
+    with pytest.raises(AuthenticationException) as exc_info:
+        await user_service.login_user(
+            {"username": "deactlogin", "password": "pass123"}, async_db
+        )
+
+    assert "User is inactive" in str(exc_info.value)
+    print("✓ test_delete_user_blocks_relogin 通过")
 
 
 @pytest.mark.asyncio

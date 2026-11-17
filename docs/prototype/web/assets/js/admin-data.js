@@ -450,7 +450,7 @@ window.KustosAdminData = (function () {
       { m: "GET", p: "/api/v1/users", note: "用户列表（需登录）", guard: "session" },
       { m: "PUT", p: "/api/v1/users/{user_id}", note: "is_admin / is_active 仅管理员可设", guard: "admin" },
       { m: "POST", p: "/api/v1/users/{user_id}/password", note: "管理员重置密码", guard: "admin" },
-      { m: "DELETE", p: "/api/v1/users/{user_id}", note: "硬删除，慎用", guard: "admin" },
+      { m: "DELETE", p: "/api/v1/users/{user_id}", note: "停用账号（软删除，保留历史留痕）", guard: "admin" },
       { m: "—", p: "KUSTOS_ADMIN_ALLOWED_SOURCES", note: "网关 admin_acl.lua；不是 API，改 .env 后 reload 网关", guard: "gateway" }
     ],
     configuration: [

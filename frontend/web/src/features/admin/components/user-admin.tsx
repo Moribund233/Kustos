@@ -16,7 +16,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -169,25 +168,6 @@ export function UserRowActions({ user }: { user: AdminUserRow }) {
     },
   );
 
-  const deleteMutation = useApiMutation<void, void>(
-    async () => {
-      const res = await api.DELETE("/api/v1/users/{user_id}", {
-        params: { path: { user_id: user.id } },
-      });
-      if (res.error) {
-        const detail = (res.error as { detail?: string }).detail;
-        throw new Error(detail ?? t("admin.userDeleteFailed"));
-      }
-    },
-    {
-      onSuccess: async () => {
-        toast.success(t("admin.userDeleted"));
-        await refresh();
-      },
-      onError: (error) => toast.error(error.message),
-    },
-  );
-
   return (
     <>
       <DropdownMenu>
@@ -204,8 +184,6 @@ export function UserRowActions({ user }: { user: AdminUserRow }) {
             {user.isActive ? t("admin.deactivate") : t("admin.activate")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setResetOpen(true)}>{t("admin.resetPassword")}</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => deleteMutation.mutate()}>{t("common.delete")}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 

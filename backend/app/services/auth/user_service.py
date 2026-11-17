@@ -264,7 +264,18 @@ async def admin_reset_password(user_id: uuid.UUID, new_password: str, db: AsyncS
 
 async def delete_user(user_id: uuid.UUID, db: AsyncSession):
     """
-    删除用户
+    删除用户（软删除：停用账号，保留历史留痕）
+
+    用户是 PR / Issue / 评审 / 活动等协作资产的作者，物理删除会连带摧毁
+    他人可见的历史，且 users.id 被 30 列外键引用（其中 23 列为 NOT NULL，
+    数据库层未配级联），硬删必然撞外键约束。因此此处只把账号置为停用：
+
+    - 已登录会话：``deps.get_current_user`` / ``get_optional_user`` 见
+      ``is_active`` 为假即 401；
+    - 刷新令牌：``token_service.refresh_access_token`` 同样拒绝换发；
+    - 重新登录：``login_user`` 拒绝（见该函数）。
+
+    重复调用幂等：已停用的账号再删一次仍返回成功。
 
     Args:
         user_id: 用户ID
@@ -275,6 +286,7 @@ async def delete_user(user_id: uuid.UUID, db: AsyncSession):
 
     Raises:
         NotFoundException: 用户不存在时抛出404异常
+        ValidationException: 目标是最后一个管理员时抛出400异常
     """
     result = await db.execute(select(User).filter(User.id == user_id))
     db_user = result.scalar_one_or_none()
@@ -290,10 +302,11 @@ async def delete_user(user_id: uuid.UUID, db: AsyncSession):
                 error_code="admin_delete_last_forbidden",
             )
 
-    await db.delete(db_user)
-    await db.flush()
+    if db_user.is_active:
+        db_user.is_active = False
+        await db.flush()
 
-    return {"message": "User deleted successfully"}
+    return {"message": "User deactivated successfully"}
 
 
 async def change_password(user: User, old_password: str, new_password: str, db: AsyncSession):
@@ -359,6 +372,11 @@ async def login_user(credentials: dict, db: AsyncSession, ip: Optional[str] = No
     # 验证用户是否存在以及密码是否正确
     if not user or not verify_password(credentials["password"], user.password):
         raise AuthenticationException(detail="Invalid username or password", error_code="invalid_credentials")
+
+    # 停用账号（软删除后的状态）不得再次登录换发令牌；
+    # 放在密码校验之后，避免泄露「该用户名存在」。
+    if not user.is_active:
+        raise AuthenticationException(detail="User is inactive", error_code="user_inactive")
 
     # 登录成功，创建令牌对（设备标识随家族链传递）
     device_id, device_name, platform = device_service.normalize_device(

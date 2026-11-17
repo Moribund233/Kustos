@@ -460,7 +460,11 @@ async def delete_user(
     current_user: User = Depends(get_current_admin_user)
 ):
     """
-    删除用户（需要管理员权限）
+    停用用户（需要管理员权限）
+
+    账号不会被物理删除：用户是 PR / Issue / 评审 / 活动的作者，硬删会摧毁
+    他人可见的历史，且 users.id 被大量 NOT NULL 外键引用。该接口等价于把
+    ``is_active`` 置为 False，停用后无法登录、已签发令牌立即失效。
 
     Args:
         request: HTTP请求对象（用于速率限制）
@@ -469,7 +473,7 @@ async def delete_user(
         current_user: 当前认证管理员用户
 
     Returns:
-        dict: 删除成功消息
+        dict: 停用成功消息
 
     Raises:
         NotFoundException: 用户不存在时抛出404异常
