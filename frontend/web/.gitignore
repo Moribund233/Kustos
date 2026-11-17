@@ -12,3 +12,4 @@ blob-report/
 !.env.example
 .DS_Store
 *.log
+e2e/artifacts/
