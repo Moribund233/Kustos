@@ -19,8 +19,13 @@ from app.core.exception import NotFoundException, ValidationException
 from app.core.permissions import ensure_author_or_admin
 from app.models import PRReview, PRReviewRequest, Repository, RepositoryMember, User
 from app.services.collaboration.pr_activity_service import record_activity as record_pr_activity
+from app.services.repository.activity_service import try_record_activity
 from app.utils.db_utils import get_pull_request_or_404
-from app.utils.response_builder import build_pr_review_request_response
+from app.utils.response_builder import (
+    build_pr_review_request_response,
+    build_user_info,
+    format_datetime,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,22 +72,48 @@ async def _request_rows(
 
 async def _review_map(db: AsyncSession, pr_id: uuid.UUID) -> dict:
     result = await db.execute(
-        select(PRReview).filter(PRReview.pull_request_id == pr_id)
+        select(PRReview)
+        .options(joinedload(PRReview.reviewer))
+        .filter(PRReview.pull_request_id == pr_id)
     )
-    return {review.reviewer_id: review for review in result.scalars()}
+    return {review.reviewer_id: review for review in result.scalars().unique()}
 
 
 async def list_review_requests(
     db: AsyncSession, repository_id: uuid.UUID, pr_number: int
 ) -> List[dict]:
-    """返回该 PR 的评审请求（含已提交结论的状态）。"""
+    """返回该 PR 的评审名单（请求 + 不请自来的评审）
+
+    驱动集合是 ``pr_review_requests ∪ pr_reviews``：
+    - 被显式请求的评审人，state 取自已提交的结论，未提交则为 pending
+    - 没被请求、直接提交了结论的人也要出现，否则 API 消费方看到的名单
+      比实际参与评审的人少
+    """
     pr = await get_pull_request_or_404(db, repository_id, pr_number)
     requests = await _request_rows(db, pr.id)
     reviews = await _review_map(db, pr.id)
-    return [
+
+    entries = [
         build_pr_review_request_response(req, reviews.get(req.reviewer_id))
         for req in requests
     ]
+    requested_ids = {req.reviewer_id for req in requests}
+    for reviewer_id, review in reviews.items():
+        if reviewer_id in requested_ids:
+            continue
+        entries.append(
+            {
+                "reviewer": build_user_info(review.reviewer),
+                "state": review.status,
+                "comment": review.comment,
+                "requested_by": None,
+                "requested_at": None,
+                "reviewed_at": format_datetime(
+                    review.reviewed_at or review.created_at
+                ),
+            }
+        )
+    return entries
 
 
 async def request_reviewers(
@@ -155,6 +186,16 @@ async def request_reviewers(
                 details=user.username,
                 db=db,
             )
+            # 同时写通用审计表，dashboard 活动流读的是 activities 而非 pr_activities
+            await try_record_activity(
+                repository_id=repository_id,
+                actor_id=actor_id,
+                entity_type="pull_request",
+                entity_id=pr.id,
+                action="review_requested",
+                details=user.username,
+                db=db,
+            )
             try:
                 # 延迟导入：notification_service 反向依赖 api.ws 处理器，
                 # 在模块顶层引入会把 api 层拖进服务层的导入链
@@ -200,13 +241,25 @@ async def remove_reviewer(
             error_code="pr_review_request_not_found",
         )
 
+    reviewer_name = (
+        await db.execute(select(User.username).filter(User.id == reviewer_id))
+    ).scalar_one_or_none()
     await db.delete(request)
     await db.flush()
     await record_pr_activity(
         pr_id=pr.id,
         actor_id=actor_id,
         action="review_request_removed",
-        details=str(reviewer_id),
+        details=reviewer_name or str(reviewer_id),
+        db=db,
+    )
+    await try_record_activity(
+        repository_id=repository_id,
+        actor_id=actor_id,
+        entity_type="pull_request",
+        entity_id=pr.id,
+        action="review_request_removed",
+        details=reviewer_name or str(reviewer_id),
         db=db,
     )
     return await list_review_requests(db, repository_id, pr_number)

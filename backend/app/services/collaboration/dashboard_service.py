@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.repository import Repository
 from app.models.pull_request import PullRequest, PRReview
+from app.models.pr_review_request import PRReviewRequest
 from app.models.issue import Issue
 from app.models.activity import Activity
 from app.models.build_status import BuildStatus
@@ -161,7 +162,10 @@ async def list_review_requests_for_user(
     """
     获取待当前用户审阅的开放 PR 列表
 
-    仅返回用户可访问仓库中、审查者包含该用户且状态为 open 的 PR（按 PR 去重）。
+    以评审请求表 ``pr_review_requests`` 为驱动表：只有被显式请求评审的人才会
+    出现在这里。已经在 ``pr_reviews`` 表里给出结论（approved /
+    changes_requested）的请求视为已处理，不再返回；仍需等待该用户审阅的
+    pending 请求才算「待审阅」。
 
     Args:
         db: 异步数据库会话
@@ -177,15 +181,22 @@ async def list_review_requests_for_user(
 
     stmt = (
         select(PullRequest)
-        .join(PRReview, PRReview.pull_request_id == PullRequest.id)
+        .join(PRReviewRequest, PRReviewRequest.pull_request_id == PullRequest.id)
+        .outerjoin(
+            PRReview,
+            (PRReview.pull_request_id == PullRequest.id)
+            & (PRReview.reviewer_id == user_id),
+        )
         .options(
             selectinload(PullRequest.author),
             selectinload(PullRequest.repository),
         )
         .filter(
-            PRReview.reviewer_id == user_id,
+            PRReviewRequest.reviewer_id == user_id,
             PullRequest.status == "open",
             PullRequest.repository_id.in_(accessible_ids),
+            # 已提交评审结论的不再算「待审阅」；pending 结论等同于尚未评审
+            (PRReview.id.is_(None)) | (PRReview.status == "pending"),
         )
         .distinct()
         .order_by(PullRequest.created_at.desc())

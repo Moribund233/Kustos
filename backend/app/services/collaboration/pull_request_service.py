@@ -5,6 +5,7 @@ Pull Request 服务层
 """
 import os
 import asyncio
+from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
@@ -851,6 +852,10 @@ async def create_pr_review(
     is_new = existing_review is None
 
     if existing_review:
+        # reviewed_at 记录「结论落定」的时刻：仅首次结论、或结论本身被改变时刷新。
+        # 只补/改意见文本不应把时间推到编辑时刻。
+        if existing_review.reviewed_at is None or existing_review.status != status:
+            existing_review.reviewed_at = datetime.now(timezone.utc)
         existing_review.status = status
         existing_review.comment = comment
         await db.flush()
@@ -861,7 +866,8 @@ async def create_pr_review(
             pull_request_id=pr.id,
             reviewer_id=reviewer_id,
             status=status,
-            comment=comment
+            comment=comment,
+            reviewed_at=datetime.now(timezone.utc),
         )
         db.add(review)
         await db.flush()

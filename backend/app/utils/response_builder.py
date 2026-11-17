@@ -180,7 +180,11 @@ def build_pr_review_request_response(request, review=None) -> Dict[str, Any]:
         "comment": review.comment if review else None,
         "requested_by": build_user_info(request.requester, ["id", "username"]),
         "requested_at": format_datetime(request.created_at),
-        "reviewed_at": format_datetime(review.updated_at or review.created_at) if review else None,
+        # 用 reviewed_at 而不是 updated_at：后者会被任何字段变动刷新
+        # （历史上这里取 updated_at or created_at，评审被编辑后时间就漂移了）
+        "reviewed_at": format_datetime(
+            (review.reviewed_at or review.created_at) if review else None
+        ),
     }
 
 
@@ -310,7 +314,10 @@ def build_pr_review_response(review) -> Dict[str, Any]:
         "status": review.status,
         "comment": review.comment,
         "reviewer": build_user_info(review.reviewer),
-        "created_at": format_datetime(review.created_at)
+        "created_at": format_datetime(review.created_at),
+        "reviewed_at": format_datetime(
+            review.reviewed_at or review.created_at
+        ),
     }
 
 

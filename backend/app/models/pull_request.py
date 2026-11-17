@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Integer, String, Text, ForeignKey, UniqueConstraint, Uuid as SAUuid
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, ForeignKey, UniqueConstraint, Uuid as SAUuid
 from sqlalchemy.orm import relationship, backref, mapped_column
 from app.models.base import TimestampMixin
 
@@ -127,6 +127,13 @@ class PRReview(TimestampMixin):
     
     comment = mapped_column(Text, nullable=True)
     """审查意见"""
+
+    reviewed_at = mapped_column(DateTime(timezone=True), nullable=True)
+    """最近一次提交结论的时间
+
+    与 ``updated_at`` 分开：``updated_at`` 由 ORM 兜底刷新，任何字段变动（含
+    后台批处理、将来加的字段）都会顺带改写它，不能当作「评审时间」用。
+    """
     
     # 关联关系
     pull_request = relationship("PullRequest", back_populates="reviews")
