@@ -4,6 +4,8 @@ import { useLocation, useOutlet } from "react-router";
 import { CommandPaletteProvider } from "@/components/command-palette/command-palette-provider";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { useUiStore } from "@/stores/ui-store";
+import { cn } from "@/lib/utils";
 
 /**
  * 应用外壳：氛围底色 + 侧栏 + 顶栏 + 内容区。
@@ -21,6 +23,7 @@ import { Topbar } from "@/components/layout/topbar";
 export function AppShell() {
   const outlet = useOutlet();
   const { pathname } = useLocation();
+  const sidebarCollapsed = useUiStore((state) => state.sidebarCollapsed);
 
   return (
     <div className="bg-ink-1000 flex h-full min-h-screen">
@@ -46,7 +49,13 @@ export function AppShell() {
       <Sidebar />
       <div className="relative z-[2] flex min-w-0 flex-1 flex-col">
         <Topbar />
-        <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-auto focus:outline-none">
+        {/* 折叠态下侧栏是 fixed 浮层，不占横向空间：顶栏因此横跨整个宽度、
+            左上角不再空一块；只给内容区补出 dock 的宽度，避免被压住。 */}
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className={cn("min-h-0 flex-1 overflow-auto focus:outline-none", sidebarCollapsed && "pl-[78px]")}
+        >
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={pathname}

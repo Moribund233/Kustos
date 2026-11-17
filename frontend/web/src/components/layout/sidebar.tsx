@@ -151,6 +151,10 @@ function RepoRow({
  *
  * 只保留导航图标（含管理员控制台），不重复品牌与展开按钮；
  * 展开由顶栏最左侧的折叠按钮负责。
+ *
+ * 用 `fixed` 浮在内容之上，而不是留在横向 flex 里占一列：占列会让顶栏
+ * 从 dock 右侧才开始，左上角因此空出一块深色缺口。浮起来后顶栏横跨
+ * 整个宽度，主内容区由 AppShell 补同样的左侧内缩，dock 只盖住这圈留白。
  */
 function SidebarDock() {
   const { t } = useTranslation();
@@ -165,7 +169,8 @@ function SidebarDock() {
   return (
     <nav
       aria-label={t("nav.toggleSidebar")}
-      className="border-edge-2 bg-ink-900/85 my-auto mx-3 flex h-fit w-[54px] shrink-0 flex-col items-center gap-1 rounded-xl border p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.4)] backdrop-blur"
+      data-sidebar-dock
+      className="border-edge-2 bg-ink-900/85 fixed top-1/2 left-3 z-40 flex h-fit w-[54px] -translate-y-1/2 flex-col items-center gap-1 rounded-xl border p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.4)] backdrop-blur"
     >
       {items.map((item) => (
         <NavLink

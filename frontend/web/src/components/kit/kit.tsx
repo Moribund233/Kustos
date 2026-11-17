@@ -296,8 +296,6 @@ export function Stage({ dock, panel, defaultPane, className, children }: StagePr
 
   return (
     <div className={cn("relative min-w-0", className)}>
-      {children}
-
       {/* 面板开启时画布右缘的渐深遮罩 */}
       <div
         aria-hidden="true"
@@ -307,35 +305,50 @@ export function Stage({ dock, panel, defaultPane, className, children }: StagePr
         )}
       />
 
-      <div className="absolute top-1/2 right-2.5 z-[12] flex -translate-y-1/2 flex-col gap-1.5" role="toolbar">
-        {dock.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            title={tab.label}
-            aria-label={tab.ariaLabel ?? tab.label}
-            aria-expanded={pane === tab.id}
-            onClick={() => toggle(tab)}
-            className={cn(
-              "grid size-[34px] place-items-center rounded-md border border-edge-2 bg-ink-850/80 text-muted-2 shadow-[0_8px_22px_rgba(0,0,0,0.38)] backdrop-blur transition-colors hover:-translate-x-0.5 hover:border-edge-3 hover:bg-ink-750/95 hover:text-bone",
-              pane === tab.id && "border-amber/40 bg-amber/10 text-amber",
-            )}
-          >
-            <tab.icon className="size-[15px]" aria-hidden="true" />
-          </button>
-        ))}
+      {/* 悬浮层锚点：sticky 相对 <main> 这个滚动视口生效，h-0 不占位。
+          必须排在 {children} 之前：sticky 的粘住点由元素的自然位置决定，放到内容
+          之后它会一直待在文档底部。用 absolute 则完全跟着内容滚走 —— z-index 高
+          只代表盖在内容上面，不改变它属于哪一层滚动。
+          top 取视口中线，于是从第一屏起 dock 就贴在中线上，滚到底才随容器释放。 */}
+      <div
+        className="pointer-events-none sticky top-[calc((100dvh-3.5rem)/2)] z-[12] h-0"
+        data-dock-layer
+      >
+        <div
+          className="pointer-events-auto absolute top-0 right-2.5 flex -translate-y-1/2 flex-col gap-1.5"
+          role="toolbar"
+        >
+          {dock.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              title={tab.label}
+              aria-label={tab.ariaLabel ?? tab.label}
+              aria-expanded={pane === tab.id}
+              onClick={() => toggle(tab)}
+              className={cn(
+                "grid size-[34px] place-items-center rounded-md border border-edge-2 bg-ink-850/80 text-muted-2 shadow-[0_8px_22px_rgba(0,0,0,0.38)] backdrop-blur transition-colors hover:-translate-x-0.5 hover:border-edge-3 hover:bg-ink-750/95 hover:text-bone",
+                pane === tab.id && "border-amber/40 bg-amber/10 text-amber",
+              )}
+            >
+              <tab.icon className="size-[15px]" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* 关闭时脱离 Tab 序列（原型用 inert） */}
-      <aside
-        aria-hidden={!pane}
-        className={cn(
-          "absolute top-2.5 right-[54px] z-[11] flex max-h-[calc(100%-20px)] w-[336px] min-h-[168px] flex-col overflow-hidden rounded-[14px] border border-edge-2 bg-[linear-gradient(180deg,rgba(23,36,44,0.975),rgba(10,18,23,0.99))] shadow-[0_40px_90px_rgba(0,0,0,0.58),0_4px_16px_rgba(0,0,0,0.4),-28px_0_48px_-20px_rgba(0,0,0,0.55)] backdrop-blur-[22px] saturate-[1.1] transition-all duration-[240ms]",
-          pane
-            ? "pointer-events-auto translate-x-0 scale-100 opacity-100"
-            : "pointer-events-none translate-x-4 scale-[0.985] opacity-0",
-        )}
-      >
+      {/* 面板单独一个锚点：钉在顶栏下沿，不跟 dock 一起居中，长面板才不会被顶出视口 */}
+      <div className="pointer-events-none sticky top-0 z-[11] h-0" data-panel-layer>
+        {/* 关闭时脱离 Tab 序列（原型用 inert） */}
+        <aside
+          aria-hidden={!pane}
+          className={cn(
+            "absolute top-2.5 right-[54px] z-[11] flex max-h-[calc(100dvh-3.5rem-20px)] w-[336px] min-h-[168px] flex-col overflow-hidden rounded-[14px] border border-edge-2 bg-[linear-gradient(180deg,rgba(23,36,44,0.975),rgba(10,18,23,0.99))] shadow-[0_40px_90px_rgba(0,0,0,0.58),0_4px_16px_rgba(0,0,0,0.4),-28px_0_48px_-20px_rgba(0,0,0,0.55)] backdrop-blur-[22px] saturate-[1.1] transition-all duration-[240ms]",
+            pane
+              ? "pointer-events-auto translate-x-0 scale-100 opacity-100"
+              : "pointer-events-none translate-x-4 scale-[0.985] opacity-0",
+          )}
+        >
         {activeTab && title ? (
           <header className="flex flex-none items-start gap-2.5 border-edge-1 border-b px-[15px] pt-3.5 pb-[11px]">
             <div className="min-w-0 flex-1">
@@ -361,6 +374,9 @@ export function Stage({ dock, panel, defaultPane, className, children }: StagePr
           {pane && activeTab ? panel(activeTab) : null}
         </div>
       </aside>
+      </div>
+
+      {children}
     </div>
   );
 }
