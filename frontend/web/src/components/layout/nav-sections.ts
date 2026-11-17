@@ -1,4 +1,4 @@
-import { Bot, Code2, GitPullRequest, Home, MessageSquare, Shield } from "lucide-react";
+import { Bot, Code2, GitPullRequest, Home, MessagesSquare, MessageSquare, Shield } from "lucide-react";
 
 export interface NavItem {
   id: string;
@@ -45,7 +45,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { id: "code", labelKey: "nav.code", icon: Code2, to: "/code" },
       { id: "pull", labelKey: "nav.pullRequests", icon: GitPullRequest, to: "/pull-requests" },
       { id: "issues", labelKey: "nav.issues", icon: MessageSquare, to: "/issues" },
-      { id: "chat", labelKey: "nav.chat", icon: MessageSquare, to: "/chat" },
+      { id: "chat", labelKey: "nav.chat", icon: MessagesSquare, to: "/chat" },
     ],
   },
 ];

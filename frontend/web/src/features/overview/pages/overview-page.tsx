@@ -1,4 +1,4 @@
-import { BookOpen, Bot, CircleDot, GitCommitHorizontal, Users, UserRound } from "lucide-react";
+import { BookOpen, Bot, CircleDot, Eye, GitCommitHorizontal, GitFork, Star, Users, UserRound } from "lucide-react";
 import { useEffect, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
@@ -216,6 +216,33 @@ function toIssueRows(dash: DashboardData, repoPathOf: (id: string) => string): Q
 
 /** 仓库字形的轮换色调。 */
 const GLYPH_TONES: AvatarTone[] = ["amber", "sage", "sky", "rose", "slate"];
+
+/**
+ * 仓库行上的计数徽标（Star / Fork / 关注）。
+ *
+ * 徽标形态与旁边的 Public/Private 一致，保证同一行的视觉节奏相同；
+ * 计数为 0 时仍显示，因为它本身就是「这个仓库还没人关注」的信息。
+ */
+function RepoCountBadge({
+  icon: Icon,
+  value,
+  label,
+}: {
+  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
+  value: number | null | undefined;
+  label: string;
+}) {
+  return (
+    <span
+      className="border-edge-2 text-muted-2 inline-flex h-[17px] items-center gap-1 rounded-full border px-[7px] text-2xs font-medium"
+      title={label}
+      aria-label={`${label}: ${value ?? 0}`}
+    >
+      <Icon className="size-[10px]" aria-hidden="true" />
+      <span className="font-mono">{value ?? 0}</span>
+    </span>
+  );
+}
 
 function panelDock(): DockTab[] {
   return [
@@ -447,7 +474,7 @@ export function OverviewPage() {
                   <button
                     key={repo.id}
                     type="button"
-                    className="border-edge-1 hover:bg-ink-750/35 grid w-full grid-cols-[26px_minmax(0,1fr)_auto_92px] items-center gap-3.5 border-b py-3 pl-0 rounded-md text-left transition-colors last:border-b-0"
+                    className="border-edge-1 hover:bg-ink-750/35 grid w-full grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-3.5 border-b py-3 pl-0 rounded-md text-left transition-colors last:border-b-0"
                     onClick={() => {
                       selectRepo(repo.id);
                       void navigate("/code");
@@ -460,22 +487,15 @@ export function OverviewPage() {
                         <span className="border-edge-2 inline-flex h-[17px] items-center rounded-full border px-[7px] text-2xs font-medium text-muted">
                           {repo.is_public ? "Public" : "Private"}
                         </span>
+                        {/* 计数原本挤在右侧三列里，与更新时间抢空间；改成紧跟可见性的小徽标，
+                            同一行读完，右侧只留更新时间。 */}
+                        <RepoCountBadge icon={Star} value={repo.star_count} label={t("overview.starsLabel")} />
+                        <RepoCountBadge icon={GitFork} value={repo.fork_count} label={t("overview.forksLabel")} />
+                        <RepoCountBadge icon={Eye} value={repo.watch_count} label={t("overview.watchLabel")} />
                       </span>
                       <span className="text-muted-2 text-2xs leading-snug">
                         {t("overview.defaultBranch")} <span className="font-mono">{repo.default_branch}</span>
                       </span>
-                    </span>
-                    <span className="grid grid-cols-3">
-                      {[
-                        { value: repo.star_count, label: "stars" },
-                        { value: repo.fork_count, label: "forks" },
-                        { value: repo.watch_count, label: "watch" },
-                      ].map((metric) => (
-                        <span key={metric.label} className="text-faint flex items-baseline gap-1 text-2xs tracking-[0.06em] whitespace-nowrap uppercase">
-                          <span className="text-bone-2 font-mono text-sm tracking-normal">{metric.value}</span>
-                          {metric.label}
-                        </span>
-                      ))}
                     </span>
                     <span className="text-muted-2 inline-flex items-center justify-end gap-1.5 text-2xs whitespace-nowrap">
                       <Lamp tone="info" />
