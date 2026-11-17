@@ -1,4 +1,9 @@
 @import "tailwindcss";
+/* 共享组件库 @kustos/ui 位于 src 之外，Tailwind v4 默认只扫描本包 src：
+   缺这条 @source 时 dialog 的 left-1/2 / -translate-x-1/2 / max-w-lg、
+   overlay 的 backdrop-blur-sm 等类根本不会生成，弹层会贴在左上角。
+   桌面端一样需要（见 desktop/web/src/styles/globals.css）。 */
+@source "../../../packages/ui/src";
 /* Radix 弹层的进出场动画（popover / select / dialog 等组件用到 animate-in） */
 @import "tw-animate-css";
 /* 共享设计层：颜色/字体 token、webfont、常驻动效 keyframes。
@@ -43,32 +48,33 @@
   }
 }
 
-/* 焦点环。原先只有 components/ui 下的 11 个组件带 focus-visible 样式，
-   业务层的裸 <button>（全站 110 处）与聊天/编辑器的输入框完全没有焦点
-   指示，键盘用户无法判断焦点落点 —— WCAG 2.4.7 要求可见焦点。
+/* 焦点环。
+   原先这里有一条全局 `:focus-visible` 规则，给所有元素套一层琥珀色 ring，
+   目的是补上业务层裸 <button> 的键盘焦点指示。实际用下来副作用明显：
+   点击控件后仍会留下「多出来的一层边框」，与组件自身的选中态叠加在一起
+   显得脏，故按要求全局取消。
 
-   刻意放在 @layer base 之外：Tailwind 的 utilities 层里存在
-   focus-visible:outline-none（输入框用它压掉浏览器默认焦点框），
-   若本规则留在 base 层会被它盖掉。移到顶层后优先级最高，
-   键盘聚焦时任何元素都必然有可见焦点环。
+   `outline: none` 是必须的：去掉 box-shadow 之后，Chromium 会为
+   :focus-visible 匹配的控件重新绘制原生轮廓（灰白色 1px auto），
+   那正是「多出来的一层边框」。这里统一压掉。
 
-   用 Tailwind 的 ring 机制而非 outline：Chromium 对 :focus-visible
-   匹配的控件会强制绘制原生焦点环，其颜色取自 outline-color 但不受
-   CSS outline 的颜色控制 —— 实测 outline-color 写 #ff0000 !important
-   也无法改变渲染结果。而 ring 走 box-shadow 变量，能精确着色为琥珀，
-   且不会覆盖元素自身的阴影（按钮、输入框都有 focus:shadow-* 反馈）。
+   焦点指示交还给控件自己：components/ui 下的输入框、下拉、复选框自带
+   focus-visible 的边框与 ring，叠一层全局 ring 就是用户看到的「多出来的
+   一层边框」，所以表单控件不再参与下面的规则。
 
-   outline: none 只用于压掉原生环，焦点指示改由 ring 承担，
-   两者不会重复。鼠标点击不触发 :focus-visible，因此不会出现
-   「点一下就留一圈」的噪声。 */
+   按钮、链接这类没有自带焦点样式的元素仍保留一圈 outline（鼠标点击不会
+   触发 :focus-visible，故点击后不会留下边框）：键盘 Tab 过去时依旧有
+   WCAG 2.4.7 要求的可见焦点。 */
 :focus-visible {
   outline: none;
-  --tw-ring-offset-shadow: 0 0 0 0 var(--tw-ring-offset-color, #0000);
-  --tw-ring-shadow: 0 0 0 calc(2px + var(--tw-ring-offset-width, 0px))
-    var(--tw-ring-color, currentcolor);
-  --tw-ring-color: var(--color-amber);
-  box-shadow:
-    var(--tw-ring-inset,) 0 0 0 var(--tw-ring-offset-width, 0px)
-      var(--tw-ring-offset-color, #0000),
-    var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+}
+
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="menuitem"]:focus-visible {
+  outline: 2px solid var(--color-amber);
+  outline-offset: 2px;
 }

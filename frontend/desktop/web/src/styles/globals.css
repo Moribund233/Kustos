@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* 共享组件库 @kustos/ui 在 src 之外，Tailwind v4 默认不扫描它。 */
+@source "../../../../packages/ui/src";
 @import "tw-animate-css";
 /* 共享设计层：品牌色 token、webfont、常驻动效。与 Web 同源。 */
 @import "@kustos/design";
