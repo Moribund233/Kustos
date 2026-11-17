@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import { toApiError } from "@kustos/api";
+
 import {
   api,
   getRefreshToken,
@@ -58,9 +60,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     set({ pending: true });
     try {
       const res = await api.POST("/api/v1/auth/login", { body: { username, password } });
-      if (!res.data) {
-        throw new Error(res.error ? JSON.stringify(res.error) : "login failed");
-      }
+      if (!res.data) throw toApiError(res.error, res.response.status, "login failed");
       // 登录响应是扁平结构：用户字段 + token/refresh_token（不是 access_token）
       const payload = res.data as unknown as {
         token: string;

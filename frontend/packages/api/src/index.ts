@@ -19,4 +19,10 @@ export {
   type ApiPaths,
   type RefreshTokenStore,
 } from "./client";
+export {
+  ApiError,
+  readApiError,
+  toApiError,
+  type ApiErrorInfo,
+} from "./errors";
 export { useApiMutation, useApiQuery } from "./hooks";
