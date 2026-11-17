@@ -25,7 +25,11 @@ def _count_languages_sync(physical_path: str, branch: str) -> dict[str, int]:
         dict[str, int]: {语言标识: 文件数}，降序；失败返回空 dict
     """
     import pygit2
-    from app.services.repository.repository_browser_service import detect_file_language
+    from app.services.repository.repository_browser_service import (
+        _recursive_tree_max_entries,
+        _walk_blobs,
+        detect_file_language,
+    )
 
     try:
         repo = pygit2.Repository(physical_path)
@@ -41,10 +45,10 @@ def _count_languages_sync(physical_path: str, branch: str) -> dict[str, int]:
         return {}
 
     counter: Counter[str] = Counter()
-    for entry in tree.walk():
-        if getattr(entry, "type_str", "") != "blob":
-            continue
-        name = getattr(entry, "name", "") or ""
+    # 语言统计只需要文件名后缀，靠 _walk_blobs 递归摊平：
+    # pygit2 的 Tree 没有 walk()，旧写法每次都在这里抛异常、语言分布永远是空的。
+    for full_path, _size in _walk_blobs(repo, tree, "", _recursive_tree_max_entries()):
+        name = full_path.rsplit("/", 1)[-1]
         if not name:
             continue
         lang = detect_file_language(name)

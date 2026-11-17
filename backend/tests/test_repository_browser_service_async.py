@@ -341,6 +341,48 @@ async def test_get_tree_entries_last_commit_default_off():
             assert "last_commit" not in e
 
 
+@pytest.mark.asyncio
+async def test_get_tree_entries_recursive_flattens_paths():
+    """recursive=True 摊平整棵子树，只返回文件并给出全路径"""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo_path = create_test_repository(tmpdir)
+        result = await get_tree_entries(repo_path, ref="HEAD", path="", recursive=True)
+
+        assert result["recursive"] is True
+        assert result["truncated"] is False
+        paths = [e["path"] for e in result["entries"]]
+        # 深层文件带完整前缀，这是单层接口做不到的
+        assert "src/main.py" in paths
+        assert "README.md" in paths
+        # 只返回文件，不返回目录
+        assert all(e["type"] == "blob" for e in result["entries"])
+        assert "src" not in paths
+
+
+@pytest.mark.asyncio
+async def test_get_tree_entries_recursive_from_subdirectory():
+    """recursive=True 配合 path 时前缀仍然完整"""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo_path = create_test_repository(tmpdir)
+        result = await get_tree_entries(repo_path, ref="HEAD", path="src", recursive=True)
+
+        paths = [e["path"] for e in result["entries"]]
+        # 夹具在第二个提交里往 src/ 加了 utils.py
+        assert paths == ["src/main.py", "src/utils.py"]
+        assert all("/" not in e["name"] for e in result["entries"])
+
+
+@pytest.mark.asyncio
+async def test_get_tree_entries_recursive_empty_repo():
+    """空仓库在递归模式下同样返回 is_empty"""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo_path = create_empty_repository(tmpdir)
+        result = await get_tree_entries(repo_path, ref="HEAD", path="", recursive=True)
+
+        assert result["is_empty"] is True
+        assert result["entries"] == []
+
+
 # ============ get_blob_content 测试 ============
 
 @pytest.mark.asyncio

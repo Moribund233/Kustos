@@ -17,6 +17,7 @@ from datetime import datetime
 import pygit2
 
 from app.utils.git_utils import repo_exists
+from app.core.config import get_config_value
 from app.services.collaboration.doc_key import draft_branch_name
 from app.core.exception import (
     NotFoundException,
@@ -175,12 +176,48 @@ def _get_last_commit(repo: pygit2.Repository, commit: pygit2.Commit, path: str) 
     }
 
 
+# 递归列目录时的条目上限（回退默认；运行期优先读 [git].tree_recursive_max_entries），
+# 防止超大仓库把响应撑爆。
+RECURSIVE_TREE_MAX_ENTRIES = 20000
+
+
+def _recursive_tree_max_entries() -> int:
+    """递归摊平的条目上限：``[git].tree_recursive_max_entries``（默认 20000）。"""
+    return int(get_config_value("git", "tree_recursive_max_entries", RECURSIVE_TREE_MAX_ENTRIES))
+
+
+def _walk_blobs(repo: pygit2.Repository, tree: pygit2.Tree, prefix: str, limit: int):
+    """
+    递归摊平一棵树，产出 (完整路径, blob 大小)。
+
+    pygit2 的 Tree 没有 walk()（只有 Repository.walk() 走提交历史），
+    递归必须自己迭代 TreeEntry，遇到 tree 类型再 repo[entry.id] 下钻。
+
+    达到 limit 时提前停止：调用方用 truncated 标记返回。
+    """
+    count = 0
+    stack = [(tree, prefix)]
+    while stack:
+        current, current_prefix = stack.pop()
+        for entry in current:
+            if entry.type == pygit2.GIT_OBJECT_TREE:
+                stack.append((cast(pygit2.Tree, repo[entry.id]), f"{current_prefix}{entry.name}/"))
+                continue
+            if entry.type != pygit2.GIT_OBJECT_BLOB:
+                continue
+            yield f"{current_prefix}{entry.name}", cast(pygit2.Blob, repo[entry.id]).size
+            count += 1
+            if count >= limit:
+                return
+
+
 @offload_to_thread
 def get_tree_entries(
     repo_path: str,
     ref: str = "HEAD",
     path: str = "",
-    last_commit: bool = False
+    last_commit: bool = False,
+    recursive: bool = False
 ) -> Dict[str, Any]:
     """
     获取文件树条目
@@ -190,6 +227,8 @@ def get_tree_entries(
         ref: 分支名或提交SHA，默认 HEAD
         path: 子目录路径，默认根目录
         last_commit: 是否附带每个条目（文件/目录）最近提交信息，默认 False
+        recursive: 是否递归摊平整棵子树；置 True 时只返回文件（不含目录），
+            供前端「按名称过滤文件」使用——单层接口无法匹配深层路径。
 
     Returns:
         dict: 包含路径列表和条目列表的字典
@@ -212,6 +251,33 @@ def get_tree_entries(
         }
 
     tree = _get_tree(repo, commit, path)
+
+    if recursive:
+        prefix = f"{path}/" if path else ""
+        limit = _recursive_tree_max_entries()
+        entries: List[Dict[str, Any]] = []
+        truncated = False
+        for full_path, size in _walk_blobs(repo, tree, prefix, limit + 1):
+            if len(entries) >= limit:
+                truncated = True
+                break
+            name = full_path.rsplit("/", 1)[-1]
+            entries.append({
+                "name": name,
+                "type": "blob",
+                "path": full_path,
+                "sha": "",
+                "mode": 0o100644,
+                "size": size,
+            })
+        entries.sort(key=lambda item: item["path"])
+        return {
+            "path": path,
+            "ref": ref,
+            "entries": entries,
+            "recursive": True,
+            "truncated": truncated,
+        }
     
     # 构建路径列表
     path_parts = path.split("/") if path else []

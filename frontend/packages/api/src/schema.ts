@@ -8576,6 +8576,8 @@ export interface operations {
                 path?: string;
                 /** @description 是否附带每个条目（文件/目录）最近提交信息 */
                 last_commit?: boolean;
+                /** @description 是否递归摊平整棵子树（只返回文件，供文件过滤用） */
+                recursive?: boolean;
             };
             header?: never;
             path: {

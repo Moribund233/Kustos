@@ -686,6 +686,10 @@ class GitSettings(SectionSettings):
     push_max_commits: int = Field(default=200, ge=1, description="单次推送入库提交数上限（保护 DB 与请求时长）")
     git_thread_pool_workers: int = Field(default=4, ge=1, le=64, description="git 同步操作的线程池并发数")
     repo_exists_cache_ttl_seconds: int = Field(default=30, ge=0, description="仓库物理存在状态缓存 TTL（秒；0 = 关闭缓存）")
+    tree_recursive_max_entries: int = Field(
+        default=20000, ge=1,
+        description="文件树递归摊平（树过滤用）的条目上限，超出按 truncated 标记截断",
+    )
 
 
 class AgentSettings(SectionSettings):

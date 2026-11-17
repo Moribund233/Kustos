@@ -56,6 +56,7 @@ async def get_repository_tree(
     ref: str = Query("HEAD", description="分支名或提交SHA"),
     path: str = Query("", description="子目录路径"),
     last_commit: bool = Query(False, description="是否附带每个条目（文件/目录）最近提交信息"),
+    recursive: bool = Query(False, description="是否递归摊平整棵子树（只返回文件，供文件过滤用）"),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -66,6 +67,7 @@ async def get_repository_tree(
         ref: 分支名或提交SHA，默认 HEAD
         path: 子目录路径，默认根目录
         last_commit: 是否附带每个条目（文件/目录）最近提交信息
+        recursive: 递归摊平，只返回文件全路径
         db: 数据库会话
 
     Returns:
@@ -75,7 +77,7 @@ async def get_repository_tree(
         HTTPException: 仓库或路径不存在
     """
     repo_path = await fetch_repository_storage_path(db, repo_id)
-    return await get_tree_entries(repo_path, ref=ref, path=path, last_commit=last_commit)
+    return await get_tree_entries(repo_path, ref=ref, path=path, last_commit=last_commit, recursive=recursive)
 
 
 @router.get("/{repo_id}/blob")
