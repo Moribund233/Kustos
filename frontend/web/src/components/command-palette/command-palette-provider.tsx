@@ -7,6 +7,7 @@ import { INSTANCE_SECTION, NAV_SECTIONS } from "@/components/layout/nav-sections
 import { useAuthStore } from "@/stores/auth-store";
 import { api } from "@/lib/api/client";
 import { useApiQuery } from "@/lib/api/hooks";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useRepoStore } from "@/stores/repo-store";
 import { useUiStore } from "@/stores/ui-store";
 
@@ -16,6 +17,23 @@ interface GlobalSearchResult {
   issues: { repository_id: string; repository_path: string; issue_number: number; title: string }[];
   pull_requests: { repository_id: string; repository_path: string; pr_number: number; title: string }[];
 }
+
+/** GET /api/v1/search/code 的返回体（按仓库聚合的代码命中）。 */
+interface CodeSearchResult {
+  repositories: {
+    repository_id: string;
+    repository_name: string;
+    repository_path: string;
+    results: { file: string; line: number; content: string }[];
+    total_count: number;
+    truncated: boolean;
+  }[];
+  total_count: number;
+  truncated: boolean;
+}
+
+/** 代码搜索的最小触发长度：单字符在块级索引上几乎没有意义，只会拖慢响应。 */
+const CODE_SEARCH_MIN_LENGTH = 2;
 
 /**
  * 命令面板容器。
@@ -34,17 +52,34 @@ export function CommandPaletteProvider() {
   const isAdmin = useAuthStore((state) => state.user?.is_admin ?? false);
   const [query, setQuery] = useState("");
   const trimmed = query.trim();
+  // 远程检索按静止后的关键词走：逐字请求会让列表在打字过程中反复跳动
+  const debounced = useDebouncedValue(trimmed, 300);
+  const codeSearchable = open && debounced.length >= CODE_SEARCH_MIN_LENGTH;
 
   // 只在面板打开且有输入时请求；输入变化后由 React Query 去重缓存
   const searchQuery = useApiQuery<GlobalSearchResult>({
-    queryKey: ["global-search", trimmed],
-    enabled: open && trimmed.length > 0,
+    queryKey: ["global-search", debounced],
+    enabled: open && debounced.length > 0,
     queryFn: async () => {
       const res = await api.GET("/api/v1/search/global", {
-        params: { query: { q: trimmed, per_type: 5 } },
+        params: { query: { q: debounced, per_type: 5 } },
       });
       if (res.error) throw new Error("搜索失败。");
       return res.data as unknown as GlobalSearchResult;
+    },
+  });
+
+  // 代码搜索走跨仓接口；命中按仓库聚合，展示时摊平成「文件:行」条目
+  const codeQuery = useApiQuery<CodeSearchResult>({
+    queryKey: ["global-code-search", debounced],
+    enabled: codeSearchable,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const res = await api.GET("/api/v1/search/code", {
+        params: { query: { q: debounced, max_results: 12, per_repo_max: 3 } },
+      });
+      if (res.error) throw new Error("代码搜索失败。");
+      return res.data as unknown as CodeSearchResult;
     },
   });
 
@@ -95,8 +130,28 @@ export function CommandPaletteProvider() {
         }))
       : [];
     const result = searchQuery.data;
+    const codeResult = codeQuery.data;
+    // 代码命中摊平成单条：仓库分组在面板里没有必要，路径本身已经带了仓库信息
+    const codeItems: CommandItem[] = trimmed
+      ? (codeResult?.repositories ?? []).flatMap((repo) =>
+          repo.results.map((hit) => ({
+            id: `search-code-${repo.repository_id}-${hit.file}-${hit.line}`,
+            label: hit.content.trim() || hit.file,
+            group: t("command.groupCode"),
+            hint: `${hit.file}:${hit.line}`,
+            keywords: [repo.repository_path, hit.file],
+            onSelect: () => {
+              selectRepo(repo.repository_id);
+              navigate(
+                `/code?path=${encodeURIComponent(hit.file)}&line=${hit.line}`,
+              );
+            },
+          })),
+        )
+      : [];
     const searchItems: CommandItem[] = trimmed
       ? [
+          ...codeItems,
           ...(result?.repositories ?? []).map((repo) => ({
             id: `search-repo-${repo.repository_id}`,
             label: repo.path,
@@ -131,7 +186,10 @@ export function CommandPaletteProvider() {
       : [];
 
     return [...pages, ...instance, ...repoItems, ...searchItems];
-  }, [navigate, t, repos, selectRepo, isAdmin, trimmed, searchQuery.data]);
+  }, [navigate, t, repos, selectRepo, isAdmin, trimmed, searchQuery.data, codeQuery.data]);
+
+  // 首次出结果前显示占位；代码检索比实体检索更慢，单独等它会一直空着，故只看实体检索
+  const loading = trimmed.length > 0 && searchQuery.isPending;
 
   return (
     <CommandPalette
@@ -140,7 +198,7 @@ export function CommandPaletteProvider() {
       items={items}
       query={query}
       onQueryChange={setQuery}
-      loading={searchQuery.isPending && trimmed.length > 0}
+      loading={loading}
     />
   );
 }

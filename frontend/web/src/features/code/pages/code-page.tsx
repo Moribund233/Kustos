@@ -16,6 +16,7 @@ import {
   Link2,
   Pencil,
   Search,
+  SearchCode,
   Send,
   Star,
   Tag,
@@ -44,6 +45,7 @@ import {
 } from "@/components/ui/dialog";
 import { type CodeFile, type SymbolNode } from "@/features/code/types";
 import { FileBlameDialog } from "@/features/code/components/file-blame-dialog";
+import { CodeSearchDialog } from "@/features/code/components/code-search-dialog";
 import { FileEditDialog } from "@/features/code/components/file-edit-dialog";
 import { FileHistoryDialog } from "@/features/code/components/file-history-dialog";
 import { ForkDialog } from "@/features/code/components/fork-dialog";
@@ -51,6 +53,7 @@ import { RepoTabs } from "@/components/layout/repo-tabs";
 import { SocialDialog } from "@/features/code/components/social-dialog";
 import { SymbolLookupDialog } from "@/features/code/components/symbol-lookup-dialog";
 import { api, getAccessToken } from "@/lib/api/client";
+import { ApiError, toApiError } from "@kustos/api";
 import {
   createCollabSession,
   saveCollabDocument,
@@ -95,6 +98,8 @@ interface TreeEntry {
 interface TreeResponse {
   entries: TreeEntry[];
   is_empty?: boolean;
+  /** 递归模式下后端是否因条目过多被截断。 */
+  truncated?: boolean;
 }
 
 /** GET /blob 的返回体。 */
@@ -134,11 +139,37 @@ const COLLAB_STATUS_LABEL: Record<CollabStatus, string> = {
   error: "code.collabError",
 };
 
+/**
+ * 非 2xx 响应包装成 `ApiError`。
+ *
+ * 旧写法把整个错误信封 `JSON.stringify` 后塞进 Error.message，界面就会直接显示
+ * 一坨 `{"detail":"文件不存在","error":{...}}`；现在只保留后端已翻译的 detail，
+ * 机器可读码另存在 `code` 上供界面区分「文件不存在」与「服务端故障」。
+ */
+function fail(res: { error?: unknown; response: Response }, fallback: string): never {
+  throw toApiError(res.error, res.response.status, fallback);
+}
+
 async function fetchTree(repoId: string, ref: string, path: string): Promise<TreeResponse> {
   const res = await api.GET("/api/v1/repositories/{repo_id}/tree", {
     params: { path: { repo_id: repoId }, query: { ref, path } },
   });
-  if (!res.data) throw new Error(res.error ? JSON.stringify(res.error) : i18n.t("code.treeLoadFailed"));
+  if (!res.data) fail(res, i18n.t("code.treeLoadFailed"));
+  return res.data as TreeResponse;
+}
+
+/**
+ * 拉取整棵子树并摊平成文件全路径。
+ *
+ * 单层 /tree 只能按目录名过滤，输入 `app` 时根目录没有任何名字含 app，
+ * 于是列表全空；过滤要么逐层爬（请求数不可控），要么一次拿全量清单。
+ * 这里走 `recursive=true`，由后端一次摊平。
+ */
+async function fetchTreeRecursive(repoId: string, ref: string): Promise<TreeResponse> {
+  const res = await api.GET("/api/v1/repositories/{repo_id}/tree", {
+    params: { path: { repo_id: repoId }, query: { ref, recursive: true } },
+  });
+  if (!res.data) fail(res, i18n.t("code.treeLoadFailed"));
   return res.data as TreeResponse;
 }
 
@@ -208,6 +239,7 @@ export function CodePage({ path, content, diff }: CodePageProps) {
   const [branchOverride, setBranchOverride] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
+  const [codeSearchOpen, setCodeSearchOpen] = useState(false);
   const [branchOpen, setBranchOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -436,7 +468,7 @@ export function CodePage({ path, content, diff }: CodePageProps) {
       const res = await api.GET("/api/v1/repositories/{repo_id}/branches", {
         params: { path: { repo_id: repoId } },
       });
-      if (!res.data) throw new Error(res.error ? JSON.stringify(res.error) : i18n.t("code.branchLoadFailed"));
+      if (!res.data) fail(res, i18n.t("code.branchLoadFailed"));
       return res.data as BranchInfo[];
     },
   });
@@ -447,6 +479,14 @@ export function CodePage({ path, content, diff }: CodePageProps) {
     queryFn: () => fetchTree(repoId, branch, ""),
   });
 
+  // 过滤词非空时才拉全量清单：单层 /tree 无法匹配深层路径（输入 app 时根目录一条都不含）
+  const filterQuery = useApiQuery<TreeResponse>({
+    queryKey: ["code", repoId, "tree", branch, "__recursive__"],
+    enabled: !!repo && filter.trim().length > 0,
+    staleTime: 60_000,
+    queryFn: () => fetchTreeRecursive(repoId, branch),
+  });
+
   const blobQuery = useApiQuery<BlobInfo>({
     queryKey: ["code", repoId, "blob", branch, selectedPath],
     enabled: !!repo && !!selectedPath && content === undefined,
@@ -454,7 +494,7 @@ export function CodePage({ path, content, diff }: CodePageProps) {
       const res = await api.GET("/api/v1/repositories/{repo_id}/blob", {
         params: { path: { repo_id: repoId }, query: { path: selectedPath, ref: branch } },
       });
-      if (!res.data) throw new Error(res.error ? JSON.stringify(res.error) : i18n.t("code.blobLoadFailed"));
+      if (!res.data) fail(res, i18n.t("code.blobLoadFailed"));
       return res.data as BlobInfo;
     },
   });
@@ -466,7 +506,7 @@ export function CodePage({ path, content, diff }: CodePageProps) {
       const res = await api.GET("/api/v1/repositories/{repo_id}/symbols", {
         params: { path: { repo_id: repoId }, query: { path: selectedPath, ref: branch } },
       });
-      if (!res.data) throw new Error(res.error ? JSON.stringify(res.error) : i18n.t("code.symbolsLoadFailed"));
+      if (!res.data) fail(res, i18n.t("code.symbolsLoadFailed"));
       return res.data as SymbolsResponse;
     },
   });
@@ -485,6 +525,8 @@ export function CodePage({ path, content, diff }: CodePageProps) {
   });
 
   const blob = blobQuery.data;
+  /** blob 失败时区分「文件不存在」与一般错误：前者给可操作提示，不把错误信封糊到界面上。 */
+  const blobMissing = blobQuery.error instanceof ApiError && blobQuery.error.code === "file_not_found";
   // 符号大纲/引用跳转的目标行；?line= 支持从搜索结果直接定位
   const lineParam = Number(searchParams.get("line")) || null;
   const [revealLine, setRevealLine] = useState<number | null>(null);
@@ -538,6 +580,8 @@ export function CodePage({ path, content, diff }: CodePageProps) {
   const selectFile = (nextPath: string) => {
     setSearchParams({ path: nextPath });
   };
+
+  const filterTerm = filter.trim().toLowerCase();
 
   return (
     <>
@@ -655,11 +699,13 @@ export function CodePage({ path, content, diff }: CodePageProps) {
 
         <button
           type="button"
-          onClick={() => filterRef.current?.focus()}
+          aria-label={t("code.searchInRepoAria")}
+          title={t("code.searchInRepo")}
+          onClick={() => setCodeSearchOpen(true)}
           className="text-muted hover:text-bone-2 ml-auto inline-flex h-[27px] items-center gap-1.5 rounded-md px-2 text-xs transition-colors hover:bg-ink-800/60"
         >
-          <Search className="size-3" aria-hidden="true" />
-          {t("code.findFile")}
+          <SearchCode className="size-3" aria-hidden="true" />
+          {t("code.searchInRepo")}
         </button>
         <button
           type="button"
@@ -708,7 +754,14 @@ export function CodePage({ path, content, diff }: CodePageProps) {
             </div>
           </div>
           <div className="flex-1 px-[5px] pt-[7px] pb-3">
-            {treeQuery.isPending ? (
+            {filterTerm ? (
+              <FileFilterResults
+                query={filterQuery}
+                term={filterTerm}
+                currentPath={selectedPath}
+                onSelect={selectFile}
+              />
+            ) : treeQuery.isPending ? (
               <FileTreeSkeleton />
             ) : treeQuery.error || !treeQuery.data ? (
               <button
@@ -729,7 +782,6 @@ export function CodePage({ path, content, diff }: CodePageProps) {
                 currentPath={selectedPath}
                 onToggleFolder={toggleFolder}
                 onSelect={selectFile}
-                query={filter.trim().toLowerCase()}
               />
             )}
           </div>
@@ -884,8 +936,15 @@ export function CodePage({ path, content, diff }: CodePageProps) {
           ) : blobQuery.isPending ? (
             <BlobSkeleton />
           ) : blobQuery.error || !blob ? (
-            <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
-              <p className="text-muted text-sm">{t("code.blobFailedMsg", { error: blobQuery.error?.message ?? "" })}</p>
+            <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+              <p className="text-muted text-sm">
+                {blobMissing
+                  ? t("code.blobMissing", { path: selectedPath })
+                  : t("code.blobFailedMsg", { error: blobQuery.error?.message ?? "" })}
+              </p>
+              {blobMissing ? (
+                <p className="text-muted-2 max-w-[46ch] text-xs leading-relaxed">{t("code.blobMissingHint")}</p>
+              ) : null}
               <button
                 type="button"
                 onClick={() => void blobQuery.refetch()}
@@ -989,6 +1048,17 @@ export function CodePage({ path, content, diff }: CodePageProps) {
     </Dialog>
 
     <ForkDialog repoId={repoId} repoName={repo.name} open={forkOpen} onOpenChange={setForkOpen} />
+
+    <CodeSearchDialog
+      repoId={repoId}
+      branch={branch}
+      open={codeSearchOpen}
+      onOpenChange={setCodeSearchOpen}
+      onOpenFile={(nextPath, line) => {
+        setCodeSearchOpen(false);
+        setSearchParams({ path: nextPath, line: String(line) });
+      }}
+    />
 
     {lookupName ? (
       <SymbolLookupDialog
@@ -1133,8 +1203,6 @@ interface FileTreeRowsProps {
   /** 已展开的目录路径集合；折叠状态存在页面层，切文件不丢失。 */
   expanded: Set<string>;
   currentPath: string;
-  /** 过滤词（小写）；只作用于已加载的层级。 */
-  query: string;
   onToggleFolder: (dirPath: string) => void;
   onSelect: (path: string) => void;
 }
@@ -1142,15 +1210,12 @@ interface FileTreeRowsProps {
 /**
  * 递归渲染文件树行。
  *
- * 后端 /tree 只返回单层，展开目录时由 FolderChildren 按层懒加载；
- * 过滤在每层内按名称匹配。
+ * 后端 /tree 默认只返回单层，展开目录时由 FolderChildren 按层懒加载。
  */
-function FileTreeRows({ entries, repoId, branch, expanded, currentPath, query, onToggleFolder, onSelect }: FileTreeRowsProps) {
-  const visible = query ? entries.filter((entry) => entry.name.toLowerCase().includes(query)) : entries;
-
+function FileTreeRows({ entries, repoId, branch, expanded, currentPath, onToggleFolder, onSelect }: FileTreeRowsProps) {
   return (
     <>
-      {visible.map((entry) => {
+      {entries.map((entry) => {
         if (entry.type === "tree") {
           const isExpanded = expanded.has(entry.path);
           return (
@@ -1173,7 +1238,6 @@ function FileTreeRows({ entries, repoId, branch, expanded, currentPath, query, o
                     dirPath={entry.path}
                     expanded={expanded}
                     currentPath={currentPath}
-                    query={query}
                     onToggleFolder={onToggleFolder}
                     onSelect={onSelect}
                   />
@@ -1211,7 +1275,6 @@ function FolderChildren({
   dirPath,
   expanded,
   currentPath,
-  query,
   onToggleFolder,
   onSelect,
 }: Omit<FileTreeRowsProps, "entries"> & { dirPath: string }) {
@@ -1241,10 +1304,82 @@ function FolderChildren({
       branch={branch}
       expanded={expanded}
       currentPath={currentPath}
-      query={query}
       onToggleFolder={onToggleFolder}
       onSelect={onSelect}
     />
+  );
+}
+
+/**
+ * 过滤结果显示：走一次递归 /tree，按全路径匹配关键词。
+ *
+ * 与树视图不同，这里展示的是扁平命中列表（`backend/app/main.py` 这样的全路径），
+ * 因为用户搜 `app` 时想看的是深层文件，而不是某个恰好叫 app 的顶层目录。
+ */
+function FileFilterResults({
+  query,
+  term,
+  currentPath,
+  onSelect,
+}: {
+  query: ReturnType<typeof useApiQuery<TreeResponse>>;
+  term: string;
+  currentPath: string;
+  onSelect: (path: string) => void;
+}) {
+  const { t } = useTranslation();
+  const hits = useMemo(() => {
+    const entries = query.data?.entries ?? [];
+    return entries.filter((entry) => entry.path.toLowerCase().includes(term));
+  }, [query.data, term]);
+
+  if (query.isPending) return <FileTreeSkeleton rows={6} />;
+  if (query.error || !query.data) {
+    return (
+      <button
+        type="button"
+        onClick={() => void query.refetch()}
+        className="text-muted-2 hover:text-amber-2 w-full rounded px-[7px] py-1 text-left text-xs transition-colors hover:underline"
+      >
+        {t("code.tapToRetry")}
+      </button>
+    );
+  }
+  if (hits.length === 0) {
+    return <p className="text-muted-2 px-[7px] py-1 text-xs">{t("code.filterNoMatch")}</p>;
+  }
+  return (
+    <div className="flex flex-col gap-px">
+      {hits.map((entry) => {
+        const active = entry.path === currentPath;
+        const cut = entry.path.lastIndexOf("/");
+        return (
+          <button
+            key={entry.path}
+            type="button"
+            aria-current={active ? "page" : undefined}
+            onClick={() => onSelect(entry.path)}
+            className={cn(
+              "flex h-[27px] w-full items-center gap-1.5 rounded px-[7px] text-left text-xs transition-colors",
+              active ? "bg-amber/10 text-amber-2" : "text-muted hover:bg-ink-800/50 hover:text-bone-2",
+            )}
+          >
+            <FileIcon className={cn("size-[13px] shrink-0", active ? "text-amber" : "text-muted-2")} aria-hidden="true" />
+            {cut > 0 ? (
+              <>
+                <span className="text-faint truncate font-mono">{entry.path.slice(0, cut + 1)}</span>
+                <span className="truncate">{entry.path.slice(cut + 1)}</span>
+              </>
+            ) : (
+              <span className="truncate">{entry.path}</span>
+            )}
+          </button>
+        );
+      })}
+      {query.data.truncated ? (
+        <p className="text-faint px-[7px] pt-1 text-2xs">{t("code.filterTruncated")}</p>
+      ) : null}
+    </div>
   );
 }
 

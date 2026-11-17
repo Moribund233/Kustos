@@ -38,6 +38,14 @@ const MOCK_REPO = {
 const MOCK_FILE_CONTENT = "# atlas\n\nkustos sample repository\n";
 const MOCK_SHA = "9f1c2f7d3a4b5c6d7e8f9012345678abcdef0123";
 
+/** 摊平文件清单：覆盖深层路径，用来验证「按文件名过滤」不再只匹配当前层。 */
+const MOCK_FLAT_FILES = [
+  "README.md",
+  "backend/app/main.py",
+  "backend/app/services/search/dto.py",
+  "frontend/web/src/app.tsx",
+];
+
 /** 仪表盘的完整空结构：缺字段会让概览页渲染时读到 undefined。 */
 const MOCK_DASHBOARD = {
   repo_count: 1,
@@ -95,11 +103,29 @@ export async function signIn(page: Page): Promise<void> {
       return;
     }
     if (pathname.endsWith("/tree")) {
+      // recursive=true 是「按文件名过滤」用的摊平接口：只回文件，路径是全路径。
+      // 单层接口则回当前层（含目录），文件树展开依赖它。
+      const recursive = new URL(route.request().url()).searchParams.get("recursive") === "true";
       await route.fulfill({
-        json: {
-          entries: [{ name: "README.md", type: "blob", path: "README.md", size: MOCK_FILE_CONTENT.length }],
-          is_empty: false,
-        },
+        json: recursive
+          ? {
+              entries: MOCK_FLAT_FILES.map((path) => ({
+                name: path.split("/").pop()!,
+                type: "blob",
+                path,
+                size: 10,
+              })),
+              is_empty: false,
+              recursive: true,
+              truncated: false,
+            }
+          : {
+              entries: [
+                { name: "backend", type: "tree", path: "backend", size: 0 },
+                { name: "README.md", type: "blob", path: "README.md", size: MOCK_FILE_CONTENT.length },
+              ],
+              is_empty: false,
+            },
       });
       return;
     }
@@ -131,6 +157,47 @@ export async function signIn(page: Page): Promise<void> {
     }
     if (pathname.endsWith("/symbols")) {
       await route.fulfill({ json: { symbols: [] } });
+      return;
+    }
+    // 跨仓代码搜索：只回一条命中，够断言分组标题与跳转
+    if (pathname === "/api/v1/search/code") {
+      await route.fulfill({
+        json: {
+          query: "kustos",
+          repositories: [
+            {
+              repository_id: MOCK_REPO.id,
+              repository_name: MOCK_REPO.name,
+              repository_path: MOCK_REPO.path,
+              results: [{ file: "README.md", line: 1, content: "KUSTOS self-hosted" }],
+              total_count: 1,
+              truncated: false,
+              source: "index",
+              semantic_used: false,
+            },
+          ],
+          total_count: 1,
+          truncated: false,
+        },
+      });
+      return;
+    }
+    // 单仓代码搜索：两条命中，用来验证按文件分组
+    if (pathname.endsWith("/search")) {
+      await route.fulfill({
+        json: {
+          query: "kustos",
+          results: [
+            { file: "README.md", line: 1, content: "KUSTOS self-hosted" },
+            { file: "README.md", line: 8, content: "Run kustos web" },
+            { file: "backend/app/main.py", line: 3, content: "from app import kustos" },
+          ],
+          total_count: 3,
+          truncated: false,
+          source: "index",
+          semantic_used: false,
+        },
+      });
       return;
     }
     if (pathname.endsWith("/room")) {
