@@ -23,7 +23,11 @@ import app.services.repository.audit_query_service as audit_qs
 from app.middleware.audit_logger import AuditLoggerMiddleware
 from app.models.activity import Activity
 from app.services.repository import activity_service
-from app.services.repository.audit_query_service import parse_audit_line, query_audit
+from app.services.repository.audit_query_service import (
+    parse_audit_line,
+    query_audit,
+    recent_errors,
+)
 from app.services.platform.retention_service import RetentionService
 from app.utils.logging import LogManager, cleanup_old_logs
 
@@ -817,3 +821,73 @@ class TestAuditEndpoint:
         assert len(items) == 1
         assert items[0]["path"] == "/api/users"
         assert items[0]["source"] == "http"
+
+
+# ---------------------------------------------------------------------------
+# 5. 最近错误（GET /api/v1/errors/recent）
+# ---------------------------------------------------------------------------
+class TestRecentErrors:
+    """``/errors/recent`` 由 audit.log 的 5xx 条目供给，不再是空数组占位"""
+
+    async def test_only_server_errors_returned(self, tmp_path, monkeypatch):
+        """4xx 属预期拒绝，不得混进错误列表"""
+        today = datetime.now().strftime("%Y-%m-%d")
+        _write_audit(tmp_path, today, [
+            _line({"path": "/ok", "status_code": 200}),
+            _line({"path": "/bad", "status_code": 400}),
+            _line({"path": "/boom", "status_code": 500, "error": "db down"},
+                  level="ERROR"),
+            _line({"path": "/gone", "status_code": 404}),
+        ])
+        monkeypatch.setattr(audit_qs, "audit_source", lambda: (str(tmp_path), "audit"))
+
+        errs = await recent_errors(limit=10)
+
+        assert [e["path"] for e in errs] == ["/boom"]
+        assert errs[0]["error"] == "db down"
+
+    async def test_respects_limit_newest_first(self, tmp_path, monkeypatch):
+        today = datetime.now().strftime("%Y-%m-%d")
+        _write_audit(tmp_path, today, [
+            _line({"path": f"/e{i}", "status_code": 500}, level="ERROR",
+                  ts=f"2020-01-01 00:00:0{i}")
+            for i in range(5)
+        ])
+        monkeypatch.setattr(audit_qs, "audit_source", lambda: (str(tmp_path), "audit"))
+
+        errs = await recent_errors(limit=2)
+
+        assert [e["path"] for e in errs] == ["/e4", "/e3"]
+
+    async def test_empty_when_no_audit_file(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(audit_qs, "audit_source", lambda: (str(tmp_path), "audit"))
+
+        assert await recent_errors(limit=10) == []
+
+    def test_endpoint_returns_entries(
+        self, test_client, admin_headers, tmp_path, monkeypatch
+    ):
+        today = datetime.now().strftime("%Y-%m-%d")
+        _write_audit(tmp_path, today, [
+            _line(
+                {"path": "/api/v1/x", "status_code": 503, "error": "upstream down",
+                 "request_id": "abc123", "user_id": None},
+                level="ERROR",
+            ),
+        ])
+        monkeypatch.setattr(audit_qs, "audit_source", lambda: (str(tmp_path), "audit"))
+
+        r = test_client.get("/api/v1/errors/recent", headers=admin_headers)
+
+        assert r.status_code == 200
+        body = r.json()
+        assert len(body) == 1
+        assert body[0]["id"] == "abc123"
+        assert body[0]["code"] == 503
+        assert body[0]["message"] == "upstream down"
+        assert body[0]["path"] == "/api/v1/x"
+
+    def test_endpoint_requires_admin(self, test_client, auth_headers):
+        assert test_client.get(
+            "/api/v1/errors/recent", headers=auth_headers
+        ).status_code == 403

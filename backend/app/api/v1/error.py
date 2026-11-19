@@ -136,6 +136,16 @@ async def get_error_info(
     return response
 
 
+def _as_uuid(value: object) -> Optional[uuid.UUID]:
+    """审计条目里的 user_id 是字符串（JSON 落盘），模型要求 UUID；非法值按匿名处理。"""
+    if value is None or isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
 @router.get("/recent", response_model=list[ErrorLogEntry])
 async def get_recent_errors(
     limit: int = 10,
@@ -144,16 +154,32 @@ async def get_recent_errors(
     """
     获取最近的错误日志（仅管理员可用）
 
+    数据源是 ``audit.log`` 里 ``status_code >= 500`` 的 HTTP 条目：中间件把
+    这类响应用 ERROR 级记录，条目自带方法、路径、用户与错误摘要。4xx 属预期
+    拒绝，不在本列表内。
+
     Args:
         limit: 返回条目数量限制
         current_user: 当前管理员用户
 
     Returns:
-        list[ErrorLogEntry]: 错误日志列表
+        list[ErrorLogEntry]: 错误日志列表（时间**新→旧**）
     """
-    # TODO: 实现错误日志存储和查询
-    # 这里返回空列表作为占位
-    return []
+    from app.services.repository.audit_query_service import recent_errors
+
+    entries = await recent_errors(limit=limit)
+    return [
+        ErrorLogEntry(
+            id=str(entry.get("request_id") or f"{entry.get('timestamp')}-{index}"),
+            timestamp=str(entry.get("timestamp") or ""),
+            code=int(entry.get("status_code") or 500),
+            type="HTTPError",
+            message=str(entry.get("error") or "Internal Server Error"),
+            path=entry.get("path"),
+            user_id=_as_uuid(entry.get("user_id")),
+        )
+        for index, entry in enumerate(entries)
+    ]
 
 
 @router.post("/report")

@@ -118,6 +118,10 @@ def _match_http(entry: Dict[str, Any], filters: Dict[str, Any]) -> bool:
     if filters.get("status_code") is not None and entry.get("status_code") != filters["status_code"]:
         return False
 
+    min_status = filters.get("min_status_code")
+    if min_status is not None and (entry.get("status_code") or 0) < min_status:
+        return False
+
     if filters.get("level") and (entry.get("level") or "").upper() != filters["level"].upper():
         return False
 
@@ -360,3 +364,28 @@ async def query_audit(
     response = build_pagination_response(items, http_total + activity_total, page, limit)
     response["truncated"] = truncated
     return response
+
+
+async def recent_errors(limit: int = 10, days: int = 7) -> List[Dict[str, Any]]:
+    """最近的 5xx 服务端错误（``GET /api/v1/errors/recent`` 的数据源）。
+
+    数据源是 ``audit.log`` 的 HTTP 条目：中间件对 ``status_code >= 500`` 记
+    ERROR 级，条目自带 ``error`` / ``path`` / ``user_id`` / ``method``，足够
+    还原「哪个请求、谁、报了什么」。4xx 属预期拒绝，不在此列——它们进
+    ``error.log`` 只会稀释错误信号。
+
+    Args:
+        limit: 返回条数上限
+        days: 向前回看的天数（含今天）
+
+    Returns:
+        List[Dict[str, Any]]: 条目按时间**新→旧**；无审计日志时返回空列表
+    """
+    now = datetime.now()
+    start = datetime.combine(
+        now.date() - timedelta(days=max(1, days) - 1), dtime.min
+    )
+    entries, _total, _truncated = await asyncio.to_thread(
+        _read_http_entries, start, now, {"min_status_code": 500}
+    )
+    return entries[: max(1, limit)]
