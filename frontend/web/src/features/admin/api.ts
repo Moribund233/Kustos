@@ -393,3 +393,130 @@ export async function fetchLogContent(params: { logName: string; level: string |
     truncated: body.truncated,
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Agent 管理面（/api/app/agent/*）                                     */
+/* ------------------------------------------------------------------ */
+
+/** 供应商目录条目（常量，无 I/O；不含任何 key 值）。 */
+export interface AgentProvider {
+  id: string;
+  label: string;
+  base_url: string;
+  models: string[];
+  key_env: string;
+  key_envs?: string[];
+  /** False = 本地/无鉴权端点（Ollama/vLLM），未注入 key 也允许探测 */
+  requires_key?: boolean;
+  api_mode?: string;
+  custom?: boolean;
+}
+
+/** 有效 key 状态：只回「有没有 / 来自哪层」，永不回 key 值。 */
+export interface AgentKeyState {
+  configured: boolean;
+  source: "env" | "db" | "unset";
+  decrypt_failed?: boolean;
+}
+
+export interface AgentConfigMeta {
+  editable_keys: string[];
+  hot_keys: string[];
+  restart_keys: string[];
+  /** 每键来源：env（部署硬约束）/ db / default */
+  source: Record<string, string>;
+  /** agent 节行版本——PUT 的乐观锁凭据 */
+  version: number;
+  writable: boolean;
+  key_state: AgentKeyState;
+}
+
+export type AgentConfigValues = Record<string, unknown>;
+
+export interface AgentConfigView {
+  config: AgentConfigValues;
+  meta: AgentConfigMeta;
+}
+
+export async function fetchAgentConfig(): Promise<AgentConfigView> {
+  const body = unwrap(await api.GET("/api/app/agent/config"));
+  return body as unknown as AgentConfigView;
+}
+
+export interface AgentSaveResult {
+  version: number;
+  /** 已生效的键 → 生效方式（immediate / restart） */
+  applied: Record<string, string>;
+  /** 提交了但被环境变量压过的键（部署硬约束优先） */
+  env_overridden: string[];
+  key_state: AgentKeyState;
+}
+
+export async function saveAgentConfig(payload: {
+  values: AgentConfigValues;
+  version: number;
+  apiKey?: string;
+  clearApiKey?: boolean;
+}): Promise<AgentSaveResult> {
+  const body = unwrap(
+    await api.PUT("/api/app/agent/config", {
+      body: {
+        values: payload.values,
+        version: payload.version,
+        api_key: payload.apiKey || null,
+        clear_api_key: payload.clearApiKey ?? false,
+      } as never,
+    }),
+  );
+  return body as unknown as AgentSaveResult;
+}
+
+export async function fetchAgentProviders(): Promise<AgentProvider[]> {
+  const body = unwrap(await api.GET("/api/app/agent/providers"));
+  return ((body as unknown as { providers?: AgentProvider[] }).providers ?? []);
+}
+
+/** 上游模型列表；失败时后端可能回落到目录里的静态兜底（source="static"）。 */
+export async function fetchAgentModels(params: {
+  provider?: string;
+  baseUrl?: string;
+}): Promise<{ models: string[]; source: string }> {
+  const body = unwrap(
+    await api.GET("/api/app/agent/models", {
+      params: { query: { provider: params.provider, base_url: params.baseUrl } },
+    }),
+  );
+  const raw = (body as unknown as { models?: { id?: string }[] }).models ?? [];
+  return {
+    models: raw.map((item) => String(item?.id ?? "")).filter(Boolean),
+    source: String((body as unknown as { source?: string }).source ?? ""),
+  };
+}
+
+export interface AgentProbeResult {
+  ok: boolean;
+  base_url?: string;
+  model?: string;
+  latency_ms?: number;
+  checked_at?: string;
+  source?: string;
+  error_code?: string;
+  error?: string;
+}
+
+export async function probeAgentConnection(payload: {
+  baseUrl?: string;
+  provider?: string;
+  model?: string;
+}): Promise<AgentProbeResult> {
+  const body = unwrap(
+    await api.POST("/api/app/agent/test-connection", {
+      body: {
+        base_url: payload.baseUrl || null,
+        provider: payload.provider || null,
+        model: payload.model || null,
+      } as never,
+    }),
+  );
+  return body as unknown as AgentProbeResult;
+}

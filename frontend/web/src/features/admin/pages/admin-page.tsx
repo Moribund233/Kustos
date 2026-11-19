@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CapabilitiesPanel } from "@/features/admin/components/capabilities-panel";
+import { AgentConfigPanel } from "@/features/admin/components/agent-config-panel";
 import { CreateUserDialog, UserRowActions } from "@/features/admin/components/user-admin";
 import { useLogStream } from "@/features/admin/use-log-stream";
 import { api } from "@/lib/api/client";
@@ -613,6 +614,9 @@ function AdminConsole() {
             <TabsTrigger value="capabilities" type="button">
               {t("admin.capabilities")}
             </TabsTrigger>
+            <TabsTrigger value="agent" type="button">
+              {t("admin.agentTab")}
+            </TabsTrigger>
             <TabsTrigger value="audit" type="button">
               {t("admin.audit")}
             </TabsTrigger>
@@ -1124,6 +1128,11 @@ function AdminConsole() {
           {/* ---------------------------------------------- 审计日志 */}
           <TabsContent value="capabilities">
             <CapabilitiesPanel />
+          </TabsContent>
+
+          {/* ---------------------------------------------- Agent 配置 */}
+          <TabsContent value="agent">
+            <AgentConfigPanel />
           </TabsContent>
 
           <TabsContent value="audit">
