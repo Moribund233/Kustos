@@ -791,6 +791,7 @@ export interface paths {
          *         ref: 分支名或提交SHA，默认 HEAD
          *         path: 子目录路径，默认根目录
          *         last_commit: 是否附带每个条目（文件/目录）最近提交信息
+         *         recursive: 递归摊平，只返回文件全路径
          *         db: 数据库会话
          *
          *     Returns:
@@ -1196,8 +1197,8 @@ export interface paths {
          * @description 用户登录
          *
          *     Args:
-         *         request: HTTP请求对象（用于速率限制）
-         *         credentials: 登录凭据（用户名和密码）
+         *         request: HTTP请求对象（用于速率限制与来源 IP）
+         *         credentials: 登录凭据（用户名和密码；可选设备标识）
          *         db: 数据库会话
          *
          *     Returns:
@@ -1211,7 +1212,10 @@ export interface paths {
          *         ```json
          *         {
          *             "username": "admin",
-         *             "password": "password123"
+         *             "password": "password123",
+         *             "device_id": "6f1c...",
+         *             "device_name": "Kustos Desktop (macOS)",
+         *             "platform": "desktop"
          *         }
          *         ```
          */
@@ -1240,7 +1244,8 @@ export interface paths {
          *     ``token_service.refresh_access_token``。
          *
          *     Args:
-         *         request: 刷新令牌请求
+         *         body: 刷新令牌请求
+         *         request: HTTP请求对象（用于来源 IP）
          *         db: 数据库会话
          *
          *     Returns:
@@ -1299,6 +1304,57 @@ export interface paths {
          */
         post: operations["logout_api_v1_auth_logout_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Login Sessions
+         * @description 列出当前用户的登录设备（已登录会话）
+         *
+         *     Returns:
+         *         dict: ``{"sessions": [...]}``，最近活跃在前；不含内部吊销标识
+         */
+        get: operations["list_login_sessions_api_v1_auth_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions/{device_pk}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Login Session
+         * @description 吊销一台登录设备：其 refresh 家族立即失效，access token 随之失效
+         *
+         *     Args:
+         *         device_pk: 设备记录 ID（来自 ``GET /auth/sessions``）
+         *         current_user: 当前认证用户（只能吊销自己的设备）
+         *         db: 数据库会话
+         *
+         *     Raises:
+         *         NotFoundException: 设备不存在或不属于当前用户（404）
+         */
+        delete: operations["revoke_login_session_api_v1_auth_sessions__device_pk__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1374,6 +1430,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-compat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Client Compat
+         * @description 公布 API 契约版本与能力开关（公开，无需鉴权）。
+         *
+         *     桌面端启动时在登录之前就要判断兼容性，因此这个端点不能要求鉴权；
+         *     它也不包含任何实例敏感信息（组件、配置、用户、日志一律没有）。
+         */
+        get: operations["get_client_compat_api_v1_client_compat_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/git-internal/pre-receive": {
         parameters: {
             query?: never;
@@ -1408,6 +1487,51 @@ export interface paths {
          * @description 推送后回调：分支对账 + 提交入库 + webhook。失败由 hook 记日志，下推自愈。
          */
         post: operations["post_receive_api_v1_git_internal_post_receive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/pkce/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pkce Authorize
+         * @description 用户在浏览器中已登录，确认授权后签发一次性授权码。
+         *
+         *     需要已登录：授权的主体就是当前浏览器会话的用户。
+         */
+        get: operations["pkce_authorize_api_v1_auth_pkce_authorize_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/pkce/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pkce Token
+         * @description 用授权码 + code_verifier 换令牌。
+         *
+         *     不需要鉴权头：凭证就是授权码本身。校验失败一律返回同一句文案，避免成为
+         *     枚举工具（区分"码不存在"与"verifier 不对"会泄露前者是否存在）。
+         */
+        post: operations["pkce_token_api_v1_auth_pkce_token_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1669,6 +1793,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取当前用户可访问仓库的跨仓库动态流
+         * @description 获取跨仓库活动流（Inbox 的"动态"分段数据源）
+         *
+         *     范围限当前用户可访问的仓库（公开仓 + 自有 + 在任成员），不提供按
+         *     repo_id 越权查询的入口。
+         *
+         *     Args:
+         *         entity_type: 实体类型过滤（pull_request / issue / …）
+         *         page: 页码
+         *         limit: 每页数量
+         *         db: 数据库会话
+         *         current_user: 当前认证用户
+         *
+         *     Returns:
+         *         dict: 分页结果
+         */
+        get: operations["list_current_user_activity_api_v1_users_me_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/builds": {
         parameters: {
             query?: never;
@@ -1863,7 +2020,11 @@ export interface paths {
         post?: never;
         /**
          * Delete User
-         * @description 删除用户（需要管理员权限）
+         * @description 停用用户（需要管理员权限）
+         *
+         *     账号不会被物理删除：用户是 PR / Issue / 评审 / 活动的作者，硬删会摧毁
+         *     他人可见的历史，且 users.id 被大量 NOT NULL 外键引用。该接口等价于把
+         *     ``is_active`` 置为 False，停用后无法登录、已签发令牌立即失效。
          *
          *     Args:
          *         request: HTTP请求对象（用于速率限制）
@@ -1872,7 +2033,7 @@ export interface paths {
          *         current_user: 当前认证管理员用户
          *
          *     Returns:
-         *         dict: 删除成功消息
+         *         dict: 停用成功消息
          *
          *     Raises:
          *         NotFoundException: 用户不存在时抛出404异常
@@ -2528,6 +2689,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/repositories/{repo_id}/collab/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Active Collab Documents
+         * @description 查询仓库当前活跃的协作文档
+         *
+         *     需要该仓库的协作读权限（与进入会话同一裁决，避免"看不到会话却能看到谁在编辑"）。
+         *
+         *     Returns:
+         *         ``{documents, degraded}``；网关不可达时 documents 为空且 degraded 为真
+         */
+        get: operations["get_active_collab_documents_api_v1_repositories__repo_id__collab_active_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repositories/{repo_id}/labels": {
         parameters: {
             query?: never;
@@ -2573,8 +2759,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add Label To Repository */
-        post: operations["add_label_to_repository_api_v1_repositories__repo_id__labels__label_id__add_post"];
+        /** Add Label To Issue */
+        post: operations["add_label_to_issue_api_v1_repositories__repo_id__labels__label_id__add_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2590,8 +2776,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Remove Label From Repository */
-        post: operations["remove_label_from_repository_api_v1_repositories__repo_id__labels__label_id__remove_post"];
+        /** Remove Label From Issue */
+        post: operations["remove_label_from_issue_api_v1_repositories__repo_id__labels__label_id__remove_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2608,7 +2794,10 @@ export interface paths {
         /** Get Discussion Comments */
         get: operations["get_discussion_comments_api_v1_repositories__repo_id__discussions_get"];
         put?: never;
-        /** Create Discussion Comment */
+        /**
+         * Create Discussion Comment
+         * @description 创建行内评论；携带 Idempotency-Key 时重复提交重放首次结果。
+         */
         post: operations["create_discussion_comment_api_v1_repositories__repo_id__discussions_post"];
         delete?: never;
         options?: never;
@@ -4014,7 +4203,10 @@ export interface paths {
          */
         get: operations["list_issues_api_v1_repositories__repo_id__issues_get"];
         put?: never;
-        /** Create Issue */
+        /**
+         * Create Issue
+         * @description 创建 Issue；携带 Idempotency-Key 时重复提交重放首次结果。
+         */
         post: operations["create_issue_api_v1_repositories__repo_id__issues_post"];
         delete?: never;
         options?: never;
@@ -4309,12 +4501,7 @@ export interface paths {
          * Create Issue Comment
          * @description 创建 Issue 评论
          *
-         *     Args:
-         *         repo_id: 仓库ID
-         *         issue_number: Issue 编号
-         *         data: 评论数据
-         *         db: 数据库会话
-         *         current_user: 当前认证用户
+         *     携带 Idempotency-Key 时，重复提交（离线补发）重放首次结果而不新增评论。
          *
          *     Returns:
          *         dict: 创建的评论数据
@@ -5984,6 +6171,38 @@ export interface components {
             message: string;
         };
         /**
+         * ActiveDocument
+         * @description 单个活跃文档；不含身份信息（身份从 awareness 取）
+         */
+        ActiveDocument: {
+            /**
+             * Dockey
+             * @description 文档标识 repository_id:branch:path
+             */
+            docKey: string;
+            /**
+             * Connections
+             * @description 该文档当前的活跃连接数（多副本求和）
+             */
+            connections: number;
+        };
+        /**
+         * ActiveDocumentsResponse
+         * @description 活跃文档清单；degraded 为真时清单不可信，前端应隐藏 live 提示
+         */
+        ActiveDocumentsResponse: {
+            /**
+             * Documents
+             * @description 按 docKey 升序的活跃文档
+             */
+            documents?: components["schemas"]["ActiveDocument"][];
+            /**
+             * Degraded
+             * @description 协作感知不可用（网关未配置或不可达）；为真时不得据此判断无人在线
+             */
+            degraded: boolean;
+        };
+        /**
          * AddAssetRequest
          * @description 添加 Release 附件请求体
          */
@@ -6183,6 +6402,34 @@ export interface components {
              * @description 新密码
              */
             new_password: string;
+        };
+        /**
+         * ClientCompatResponse
+         * @description 服务端能力声明；客户端据此决定启用哪些功能
+         */
+        ClientCompatResponse: {
+            /**
+             * Api Version
+             * @description 当前 API 契约版本
+             */
+            api_version: string;
+            /**
+             * Api Min
+             * @description 客户端最低可用契约版本，低于即应阻断
+             */
+            api_min: string;
+            /**
+             * Server Version
+             * @description 服务端应用版本
+             */
+            server_version: string;
+            /**
+             * Features
+             * @description 能力开关；客户端按能力降级而不是按版本号猜。键为功能名，值为该实例是否支持
+             */
+            features: {
+                [key: string]: unknown;
+            };
         };
         /** CollabAuthRequest */
         CollabAuthRequest: {
@@ -6516,6 +6763,36 @@ export interface components {
             restart_required: boolean;
             /** Message */
             message: string;
+        };
+        /**
+         * DeviceInfo
+         * @description 一台已登录设备
+         */
+        DeviceInfo: {
+            /** Id */
+            id: string;
+            /** Device Name */
+            device_name: string;
+            /** Device Id */
+            device_id: string;
+            /** Platform */
+            platform?: string | null;
+            /** Last Ip */
+            last_ip?: string | null;
+            /** Last Seen At */
+            last_seen_at?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Revoked */
+            revoked: boolean;
+        };
+        /**
+         * DeviceListResponse
+         * @description 登录设备列表，最近活跃在前
+         */
+        DeviceListResponse: {
+            /** Sessions */
+            sessions: components["schemas"]["DeviceInfo"][];
         };
         /**
          * ErrorInfoResponse
@@ -6880,6 +7157,60 @@ export interface components {
             user_id: string;
         };
         /**
+         * LabelCreateRequest
+         * @description 创建标签请求体。color 缺省与历史行为一致（#cccccc）。
+         */
+        LabelCreateRequest: {
+            /**
+             * Name
+             * @description 标签名称
+             */
+            name: string;
+            /**
+             * Color
+             * @description 十六进制颜色
+             * @default #cccccc
+             */
+            color: string | null;
+            /**
+             * Description
+             * @description 标签描述
+             */
+            description?: string | null;
+        };
+        /**
+         * LabelIssueRequest
+         * @description 给 Issue 加/移标签的请求体。
+         */
+        LabelIssueRequest: {
+            /**
+             * Issue Number
+             * @description Issue 编号
+             */
+            issue_number: number;
+        };
+        /**
+         * LabelUpdateRequest
+         * @description 更新标签请求体；只改传入的键。
+         */
+        LabelUpdateRequest: {
+            /**
+             * Name
+             * @description 新名称
+             */
+            name?: string | null;
+            /**
+             * Color
+             * @description 新颜色
+             */
+            color?: string | null;
+            /**
+             * Description
+             * @description 新描述
+             */
+            description?: string | null;
+        };
+        /**
          * LogCleanupResponse
          * @description 日志清理响应模型
          */
@@ -6965,6 +7296,21 @@ export interface components {
              * @description 密码
              */
             password: string;
+            /**
+             * Device Id
+             * @description 客户端持久化的设备标识；缺省时不登记设备
+             */
+            device_id?: string | null;
+            /**
+             * Device Name
+             * @description 用户可辨认的设备名，如 Kustos Desktop (macOS)
+             */
+            device_name?: string | null;
+            /**
+             * Platform
+             * @description 客户端平台标识，桌面端传 desktop
+             */
+            platform?: string | null;
         };
         /**
          * LogoutRequest
@@ -7275,6 +7621,79 @@ export interface components {
             description?: string | null;
         };
         /**
+         * PkceAuthorizeResponse
+         * @description 授权结果：桌面端据此拼出深链回跳
+         */
+        PkceAuthorizeResponse: {
+            /**
+             * Code
+             * @description 一次性授权码
+             */
+            code: string;
+            /**
+             * State
+             * @description 原样回传调用方提供的 state（防 CSRF）
+             * @default
+             */
+            state: string;
+        };
+        /**
+         * PkceTokenRequest
+         * @description 授权码换令牌请求
+         */
+        PkceTokenRequest: {
+            /**
+             * Grant Type
+             * @description 固定 authorization_code
+             * @default authorization_code
+             */
+            grant_type: string;
+            /** Client Id */
+            client_id: string;
+            /** Redirect Uri */
+            redirect_uri: string;
+            /** Code */
+            code: string;
+            /**
+             * Code Verifier
+             * @description RFC 7636 的 code_verifier
+             */
+            code_verifier: string;
+            /**
+             * Device Id
+             * @description 可选：登记登录设备
+             * @default
+             */
+            device_id: string;
+            /**
+             * Device Name
+             * @description 可选：设备显示名
+             * @default
+             */
+            device_name: string;
+            /**
+             * Platform
+             * @description 可选：平台标识
+             * @default
+             */
+            platform: string;
+        };
+        /**
+         * PkceTokenResponse
+         * @description 令牌对
+         */
+        PkceTokenResponse: {
+            /** Access Token */
+            access_token: string;
+            /** Refresh Token */
+            refresh_token: string;
+            /**
+             * Token Type
+             * @default bearer
+             */
+            token_type: string;
+        };
+        /**
          * PublishDraftRequest
          * @description 草稿发布请求体
          */
@@ -7289,6 +7708,27 @@ export interface components {
              * @description 发布提交信息
              */
             message?: string | null;
+        };
+        /**
+         * PublishDraftResponse
+         * @description 草稿发布结果: 无待发布变更时 commit_id 为 None、paths 为空
+         */
+        PublishDraftResponse: {
+            /**
+             * Commit Id
+             * @description 发布提交 SHA; 无变更时为 None
+             */
+            commit_id?: string | null;
+            /**
+             * Branch
+             * @description 发布落点的工作分支
+             */
+            branch: string;
+            /**
+             * Paths
+             * @description 本次发布的文件路径列表
+             */
+            paths: unknown[];
         };
         /**
          * PushCallback
@@ -9177,6 +9617,55 @@ export interface operations {
             };
         };
     };
+    list_login_sessions_api_v1_auth_sessions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceListResponse"];
+                };
+            };
+        };
+    };
+    revoke_login_session_api_v1_auth_sessions__device_pk__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_pk: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     collab_auth_api_v1_collab_auth_post: {
         parameters: {
             query?: never;
@@ -9274,6 +9763,26 @@ export interface operations {
             };
         };
     };
+    get_client_compat_api_v1_client_compat_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientCompatResponse"];
+                };
+            };
+        };
+    };
     pre_receive_api_v1_git_internal_pre_receive_post: {
         parameters: {
             query?: never;
@@ -9327,6 +9836,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pkce_authorize_api_v1_auth_pkce_authorize_get: {
+        parameters: {
+            query: {
+                client_id: string;
+                redirect_uri: string;
+                code_challenge: string;
+                code_challenge_method?: string;
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PkceAuthorizeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pkce_token_api_v1_auth_pkce_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PkceTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PkceTokenResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9633,6 +10210,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_current_user_activity_api_v1_users_me_activity_get: {
+        parameters: {
+            query?: {
+                entity_type?: string | null;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -10716,7 +11328,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PublishDraftResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10800,6 +11412,37 @@ export interface operations {
             };
         };
     };
+    get_active_collab_documents_api_v1_repositories__repo_id__collab_active_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveDocumentsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_labels_api_v1_repositories__repo_id__labels_get: {
         parameters: {
             query?: never;
@@ -10842,9 +11485,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["LabelCreateRequest"];
             };
         };
         responses: {
@@ -10880,9 +11521,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["LabelUpdateRequest"];
             };
         };
         responses: {
@@ -10938,7 +11577,7 @@ export interface operations {
             };
         };
     };
-    add_label_to_repository_api_v1_repositories__repo_id__labels__label_id__add_post: {
+    add_label_to_issue_api_v1_repositories__repo_id__labels__label_id__add_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -10948,7 +11587,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelIssueRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -10970,7 +11613,7 @@ export interface operations {
             };
         };
     };
-    remove_label_from_repository_api_v1_repositories__repo_id__labels__label_id__remove_post: {
+    remove_label_from_issue_api_v1_repositories__repo_id__labels__label_id__remove_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -10980,7 +11623,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelIssueRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
