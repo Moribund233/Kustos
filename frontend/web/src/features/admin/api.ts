@@ -274,8 +274,58 @@ function toAuditEntry(item: ApiAuditItem, index: number): AuditEntry {
   };
 }
 
-export async function fetchAuditPage(page: number): Promise<AuditPageView> {
-  const body = unwrap(await api.GET("/api/app/audit", { params: { query: { days: 7, page, limit: 20 } } }));
+/**
+ * 审计查询条件。
+ *
+ * 后端支持 11 个维度，此前只用了 days/page/limit 三个——等于把交叉过滤的
+ * 能力丢在服务端。字段分成两族：``source`` 决定走 http 还是 activity，
+ * 各自的过滤项只对对应的源生效（后端会忽略不适用的项）。
+ */
+export interface AuditQuery {
+  days: number;
+  page: number;
+  limit: number;
+  source: "all" | "http" | "activity";
+  /** HTTP 源 */
+  method?: string;
+  statusCode?: number | null;
+  level?: string;
+  sensitive?: boolean;
+  /** 两源共用（activity 侧对应 actor_id） */
+  userId?: string;
+  username?: string;
+  path?: string;
+  /** Activity 源 */
+  action?: string;
+  entityType?: string;
+  /** 关键词：http 匹配 path/用户名/IP，activity 匹配 action/details */
+  q?: string;
+}
+
+export async function fetchAuditPage(query: AuditQuery): Promise<AuditPageView> {
+  const body = unwrap(
+    await api.GET("/api/app/audit", {
+      params: {
+        query: {
+          days: query.days,
+          page: query.page,
+          limit: query.limit,
+          source: query.source,
+          // 空串会被后端当作「匹配空串」的过滤条件，必须传 null
+          method: query.method || null,
+          status_code: query.statusCode ?? null,
+          level: query.level || null,
+          sensitive: query.sensitive ?? null,
+          user_id: query.userId || null,
+          username: query.username || null,
+          path: query.path || null,
+          action: query.action || null,
+          entity_type: query.entityType || null,
+          q: query.q || null,
+        },
+      },
+    }),
+  );
   return {
     items: body.items.map((item, index) => toAuditEntry(item as ApiAuditItem, index)),
     total: body.total,
@@ -362,11 +412,21 @@ export interface LogFileView {
   sizeFormatted: string;
 }
 
-export async function fetchLogInfo(): Promise<LogFileView[]> {
+/** 日志目录概览：当天各文件 + 可回看的历史日期（新→旧）。 */
+export interface LogInfoView {
+  files: LogFileView[];
+  availableDates: string[];
+}
+
+export async function fetchLogInfo(): Promise<LogInfoView> {
   const body = unwrap(await api.GET("/api/app/logs"));
-  return (body.today_files as { name?: string; size_formatted?: string }[] | undefined ?? [])
+  const files = (body.today_files as { name?: string; size_formatted?: string }[] | undefined ?? [])
     .filter((file): file is { name: string; size_formatted?: string } => typeof file?.name === "string")
     .map((file) => ({ name: file.name, sizeFormatted: file.size_formatted ?? "" }));
+  const dates = (body.available_dates as string[] | undefined ?? []).filter(
+    (item): item is string => typeof item === "string" && item.length > 0,
+  );
+  return { files, availableDates: dates };
 }
 
 export interface LogContentView {
@@ -378,10 +438,23 @@ export interface LogContentView {
   truncated: boolean;
 }
 
-export async function fetchLogContent(params: { logName: string; level: string | null }): Promise<LogContentView> {
+export async function fetchLogContent(params: {
+  logName: string;
+  level: string | null;
+  /** YYYY-MM-DD；缺省为今天。历史日期由 available_dates 提供 */
+  date?: string | null;
+  lines?: number;
+}): Promise<LogContentView> {
   const body = unwrap(
     await api.GET("/api/app/logs/content", {
-      params: { query: { log_name: params.logName, lines: 200, level: params.level } },
+      params: {
+        query: {
+          log_name: params.logName,
+          lines: params.lines ?? 200,
+          level: params.level,
+          date: params.date || null,
+        },
+      },
     }),
   );
   return {

@@ -1,4 +1,4 @@
-import { Activity, Bug, Lock, RefreshCw, XCircle } from "lucide-react";
+import { Activity, Bug, Lock, RefreshCw, Search, XCircle } from "lucide-react";
 import { Link, Navigate } from "react-router";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -47,8 +47,9 @@ import {
   fetchUsers,
   unwrap,
   type AuditPageView,
+  type AuditQuery,
   type LogContentView,
-  type LogFileView,
+  type LogInfoView,
   type RecentErrorView,
   type StatusView,
 } from "@/features/admin/api";
@@ -239,13 +240,25 @@ function AdminConsole() {
   const [danger, setDanger] = useState<"restart" | "shutdown" | "reset" | null>(null);
   const [cfgSection, setCfgSection] = useState("");
   const [cfgDraft, setCfgDraft] = useState<Record<string, string>>({});
-  const [auditPage, setAuditPage] = useState(1);
   const [logName, setLogName] = useState<string | null>(null);
   const [logLevel, setLogLevel] = useState("");
+  const [logDate, setLogDate] = useState("");
   const [errorsDays, setErrorsDays] = useState("7");
   const [errorsLimit, setErrorsLimit] = useState("10");
   const [logTail, setLogTail] = useState(false);
   const logStreamRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * 审计过滤条件。
+   *
+   * 与分页分开存：页码夹在过滤器里会让「改条件后仍停在第 3 页」这种状态
+   * 变得自然，而改条件理应回到第一页。
+   */
+  const [auditFilter, setAuditFilter] = useState<AuditQuery>({
+    days: 7,
+    page: 1,
+    limit: 20,
+    source: "all",
+  });
 
   useEffect(() => {
     setCrumbs([{ label: t("nav.adminConsole") }, { label: t("admin.title") }]);
@@ -269,20 +282,26 @@ function AdminConsole() {
   // 空数组按引用稳定，避免 pendingPatch 的 useMemo 每帧重算
   const sections = useMemo(() => configQuery.data ?? [], [configQuery.data]);
   const auditQuery = useApiQuery<AuditPageView>({
-    queryKey: ["admin", "audit", auditPage],
-    queryFn: () => fetchAuditPage(auditPage),
+    queryKey: ["admin", "audit", auditFilter],
+    queryFn: () => fetchAuditPage(auditFilter),
   });
   const errorsQuery = useApiQuery<RecentErrorView[]>({
     queryKey: ["admin", "errors", errorsDays, errorsLimit],
     queryFn: () =>
       fetchRecentErrors({ days: Number(errorsDays), limit: Number(errorsLimit) }),
   });
-  const logInfoQuery = useApiQuery<LogFileView[]>({ queryKey: ["admin", "logs"], queryFn: fetchLogInfo });
-  const logFiles = logInfoQuery.data ?? [];
+  const logInfoQuery = useApiQuery<LogInfoView>({ queryKey: ["admin", "logs"], queryFn: fetchLogInfo });
+  const logFiles = logInfoQuery.data?.files ?? [];
+  const logDates = logInfoQuery.data?.availableDates ?? [];
   const activeLogName = logName ?? logFiles[0]?.name ?? "app";
   const logContentQuery = useApiQuery<LogContentView>({
-    queryKey: ["admin", "logs", "content", activeLogName, logLevel],
-    queryFn: () => fetchLogContent({ logName: activeLogName, level: logLevel || null }),
+    queryKey: ["admin", "logs", "content", activeLogName, logLevel, logDate],
+    queryFn: () =>
+      fetchLogContent({
+        logName: activeLogName,
+        level: logLevel || null,
+        date: logDate || null,
+      }),
   });
   // 实时 tail：与历史视图互斥，开启时才建 WS 连接
   const { lines: logTailLines, status: logTailStatus, clear: clearLogLines } = useLogStream(
@@ -1299,7 +1318,192 @@ function AdminConsole() {
                 {auditQuery.data?.truncated ? (
                   <span className="text-amber-2 text-2xs">{t("admin.auditCapped")}</span>
                 ) : null}
+                {auditQuery.isFetching ? (
+                  <span className="text-faint ml-auto text-2xs">{t("admin.auditQuerying")}</span>
+                ) : null}
               </div>
+
+              {/* 审计过滤：后端支持 11 个维度，按 src 分区呈现 */}
+              <div className="border-edge-1 flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
+                <Select
+                  value={auditFilter.source}
+                  onValueChange={(value) =>
+                    // 换源清空另一族的过滤项：activity 不认识 method/status
+                    setAuditFilter((prev) => ({
+                      ...prev,
+                      source: value as AuditQuery["source"],
+                      page: 1,
+                      method: undefined,
+                      statusCode: null,
+                      level: undefined,
+                      sensitive: undefined,
+                      action: undefined,
+                      entityType: undefined,
+                    }))
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={t("admin.auditSourceAria")}
+                    className="border-edge-2 bg-ink-900/60 text-bone-2 h-7 w-auto gap-1 border px-2 text-xs"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t("admin.auditSourceAll")}</SelectItem>
+                    <SelectItem value="http">{t("admin.auditSourceHttp")}</SelectItem>
+                    <SelectItem value="activity">{t("admin.auditSourceActivity")}</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Select
+                  value={String(auditFilter.days)}
+                  onValueChange={(value) =>
+                    setAuditFilter((prev) => ({ ...prev, days: Number(value), page: 1 }))
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={t("admin.auditWindowAria")}
+                    className="border-edge-2 bg-ink-900/60 text-bone-2 h-7 w-auto gap-1 border px-2 text-xs"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {["1", "7", "30", "90"].map((value) => (
+                      <SelectItem key={value} value={value}>
+                        {t("admin.auditDays", { count: value })}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                {auditFilter.source !== "activity" ? (
+                  <>
+                    <Select
+                      value={auditFilter.method || LEVEL_ALL}
+                      onValueChange={(value) =>
+                        setAuditFilter((prev) => ({
+                          ...prev,
+                          method: value === LEVEL_ALL ? undefined : value,
+                          page: 1,
+                        }))
+                      }
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        aria-label={t("admin.auditMethodAria")}
+                        className="border-edge-2 bg-ink-900/60 text-bone-2 h-7 w-auto gap-1 border px-2 font-mono text-xs"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={LEVEL_ALL}>{t("admin.auditAny")}</SelectItem>
+                        {["GET", "POST", "PUT", "PATCH", "DELETE"].map((item) => (
+                          <SelectItem key={item} value={item} className="font-mono text-xs">
+                            {item}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    <Select
+                      value={auditFilter.level || LEVEL_ALL}
+                      onValueChange={(value) =>
+                        setAuditFilter((prev) => ({
+                          ...prev,
+                          level: value === LEVEL_ALL ? undefined : value,
+                          page: 1,
+                        }))
+                      }
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        aria-label={t("admin.auditLevelAria")}
+                        className="border-edge-2 bg-ink-900/60 text-bone-2 h-7 w-auto gap-1 border px-2 text-xs"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={LEVEL_ALL}>{t("admin.auditAny")}</SelectItem>
+                        {["INFO", "WARNING", "ERROR"].map((item) => (
+                          <SelectItem key={item} value={item}>
+                            {item}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    <label className="text-muted-2 flex cursor-pointer items-center gap-1.5 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={auditFilter.sensitive === true}
+                        onChange={(event) =>
+                          setAuditFilter((prev) => ({
+                            ...prev,
+                            sensitive: event.target.checked ? true : undefined,
+                            page: 1,
+                          }))
+                        }
+                        className="accent-amber size-3"
+                      />
+                      {t("admin.auditSensitiveOnly")}
+                    </label>
+                  </>
+                ) : (
+                  <Select
+                    value={auditFilter.entityType || LEVEL_ALL}
+                    onValueChange={(value) =>
+                      setAuditFilter((prev) => ({
+                        ...prev,
+                        entityType: value === LEVEL_ALL ? undefined : value,
+                        page: 1,
+                      }))
+                    }
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      aria-label={t("admin.auditEntityAria")}
+                      className="border-edge-2 bg-ink-900/60 text-bone-2 h-7 w-auto gap-1 border px-2 text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={LEVEL_ALL}>{t("admin.auditAny")}</SelectItem>
+                      {["pull_request", "issue", "repository", "comment"].map((item) => (
+                        <SelectItem key={item} value={item}>
+                          {item}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+
+                <label className="border-edge-2 bg-ink-900/60 flex h-7 min-w-[180px] flex-1 items-center gap-1.5 rounded-md border px-2">
+                  <Search className="text-faint size-3" aria-hidden="true" />
+                  <input
+                    value={auditFilter.q ?? ""}
+                    onChange={(event) =>
+                      setAuditFilter((prev) => ({ ...prev, q: event.target.value, page: 1 }))
+                    }
+                    placeholder={t("admin.auditSearchPlaceholder")}
+                    aria-label={t("admin.auditSearchAria")}
+                    className="text-bone-2 placeholder:text-faint min-w-0 flex-1 bg-transparent text-xs outline-none"
+                  />
+                </label>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={() =>
+                    setAuditFilter({ days: 7, page: 1, limit: 20, source: "all" })
+                  }
+                >
+                  {t("admin.auditReset")}
+                </Button>
+              </div>
+
               {auditQuery.error ? (
                 <div className="px-4 py-3">
                   <LoadError error={auditQuery.error} onRetry={() => void auditQuery.refetch()} />
@@ -1330,7 +1534,9 @@ function AdminConsole() {
                     size="sm"
                     type="button"
                     disabled={!auditQuery.data?.hasPrev || auditQuery.isFetching}
-                    onClick={() => setAuditPage((page) => Math.max(1, page - 1))}
+                    onClick={() =>
+                      setAuditFilter((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) }))
+                    }
                   >
                     {t("admin.prevPageLabel")}
                   </Button>
@@ -1339,7 +1545,7 @@ function AdminConsole() {
                     size="sm"
                     type="button"
                     disabled={!auditQuery.data?.hasNext || auditQuery.isFetching}
-                    onClick={() => setAuditPage((page) => page + 1)}
+                    onClick={() => setAuditFilter((prev) => ({ ...prev, page: prev.page + 1 }))}
                   >
                     {t("admin.nextPageLabel")}
                   </Button>
@@ -1373,6 +1579,29 @@ function AdminConsole() {
                           <SelectItem key={file.name} value={file.name} className="font-mono text-xs">
                             {file.name}
                             {file.sizeFormatted ? ` · ${file.sizeFormatted}` : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                  {/* 日期只对历史视图有意义：实时流不读磁盘文件。
+                      available_dates 由 GET /api/app/logs 提供（新→旧） */}
+                  {logTail || logDates.length === 0 ? null : (
+                    <Select
+                      value={logDate || logDates[0] || ""}
+                      onValueChange={(value) => setLogDate(value === logDates[0] ? "" : value)}
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        aria-label={t("admin.logDateAria")}
+                        className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto gap-1 border px-1.5 font-mono text-xs"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {logDates.map((item) => (
+                          <SelectItem key={item} value={item} className="font-mono text-xs">
+                            {item}
                           </SelectItem>
                         ))}
                       </SelectContent>
