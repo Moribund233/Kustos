@@ -37,10 +37,10 @@ Kustos 是一个**自托管、Git 原生、带实时协作与 AI 能力**的研�
 | --- | --- |
 | Pull Request（含草稿、行内评论、Review、diff、三种合并方式） | `pull_request_service` |
 | 分支保护合并裁决 / Admin bypass | `enforce_merge_protection` |
-| Issue（标签、指派、批量操作、评论） | `issue_service`、`label_service` |
+| Issue（标签、指派、批量操作、评论） | `issue_service`（含 Issue 标签定义与挂载） |
 | Release（草稿、预发布、附件） | `release_service`、`release_asset_service` |
 | 文件/行内评论（Discussions） | `file_comment_service` |
-| 仓库标签体系 | `repo_label_service`、`pr_label_service` |
+| PR 标签体系 | `pr_label_service` |
 | 构建状态（CI 回调） | `build_service`、`build_controller`、`repo.ci_secret` |
 | Webhook（事件订阅、HMAC 签名、重试、投递历史） | `webhook_service`、`webhook_trigger` |
 | 通知（站内 + 邮件 + WebSocket） | `notification_service`、`notification_preference_service` |

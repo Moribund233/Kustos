@@ -73,8 +73,8 @@
 | `pr_review_request_service` | 评审请求（requested reviewer） | `request_reviewers`、`remove_reviewer`、`list_review_requests` | 评审人是仓库成员；state 由 `pr_reviews` 推导；请求后发通知 |
 | `pr_activity_service` | PR 活动流 | `record_pr_activity`、列表查询 | 与 Activity 表分离 |
 | `pr_label_service` | PR 标签定义/绑定 | CRUD + 批量绑定 | 仓库级定义 |
-| `issue_service` | Issue 全生命周期 | 列表（状态/标签/指派/作者过滤）、创建、更新、关闭/重开、批量操作、评论 | 编号仓库内自增 |
-| `label_service` | Issue 标签 CRUD | 创建/更新/删除/列表 | 颜色校验 |
+| `issue_service` | Issue 全生命周期 | 列表（状态/标签/指派/作者过滤）、创建、更新、关闭/重开、批量操作、评论；**Issue 标签定义与挂载**（`list/create/update/delete_label`、`add/remove_label_to_issue`，操作 `Label`/`issue_labels`） | 编号仓库内自增 |
+| `label_service` | 仓库级标签（`RepoLabel`）CRUD | 创建/更新/删除/列表、`add/remove_label_to_repository` | 概念独立于 Issue 标签；当前无 HTTP 路由消费，见 05 数据模型的「三套标签表」注记 |
 | `file_comment_service` | 行内评论（文件/行/分支/提交锚定） | 创建、回复、解决、列表 | 作者或 admin 可改/删 |
 | `release_service` | Release 生命周期 | 创建/更新/发布/删除、与 tag 关联 | 草稿/预发布 |
 | `release_asset_service` | 发行附件上传/下载/删除 | 存储路径、大小限制、下载计数 | `storage.upload_root` 子目录 |

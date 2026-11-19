@@ -122,6 +122,15 @@ erDiagram
 | `repo_label_definitions` | `RepoLabel` | repository_id, name, color, description | — | 仓库标签定义 |
 | `repo_labels` | 关联表 | repository_id, repo_label_id | — | 仓库 ↔ 标签 |
 
+> **两套标签表别接错线**：Issue 用 `labels`/`issue_labels`（模型 `Label`），PR 用
+> `pr_label_definitions`/`pr_labels`（`PRLabel`）；`repo_label_definitions`/`repo_labels`
+> 是「给仓库本身打标签」（`RepoLabel`）。三者的 id **互不相通**。
+> 历史缺陷（2026-11 修复）：`label_controller` 曾接在 `label_service` 上写 `RepoLabel`，
+> 而 issue 的标签关联按 `Label.id` 校验，两套 id 对不上，表现为「HTTP 建的标签挂不上
+> issue、编辑弹窗保存静默清空标签」，且失败是 200 + 空数组，不报错。现在 `/labels`
+> 一族统一走 `issue_service` 的标签函数落 `Label`；`RepoLabel` 这套暂无 HTTP 路由消费。
+> 校验口径：`GET /labels` 返回的 id 必须能直接用于 `PATCH /issues/{n}` 的 `label_ids`。
+
 ### 2.4 Release / Webhook / 文件评论（5）
 
 | 表 | ORM | 关键字段 | 约束/索引 | 说明 |

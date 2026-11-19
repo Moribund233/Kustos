@@ -254,9 +254,10 @@ async def test_delete_user(async_db: AsyncSession):
     # 验证结果
     assert result["message"] == "User deactivated successfully"
 
-    # 记录仍在，只是被停用（历史 PR / 评审 / 活动仍要能显示作者）
+    # 记录仍在，只是被停用（历史 PR / 评审 / 活动仍要能显示作者）。
+    # get_user_by_id 走 build_user_response，返回 dict，不是 ORM 对象。
     deactivated = await user_service.get_user_by_id(user_id, async_db)
-    assert deactivated.is_active is False
+    assert deactivated["is_active"] is False
 
     # 重复删除幂等
     again = await user_service.delete_user(user_id, async_db)

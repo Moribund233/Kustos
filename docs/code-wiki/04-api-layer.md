@@ -175,7 +175,7 @@ Token 由 `token_service` 签发：
 | `star_controller` / `watch_controller` | 4 / 4 | Star/取消、Watch/取消、列表 | 登录 |
 | `collab_invite_controller` | 2 | 创建/撤销协作邀请 | `INVITE_MANAGE` |
 | `collab_session_controller` | 2 | 会话权限覆盖/踢人 | `COLLAB_MANAGE` |
-| `label_controller` | 6 | 仓库标签 CRUD | `LABEL_MANAGE` |
+| `label_controller` | 6 | Issue 标签 CRUD + 给 Issue 加/移标签（`/labels/{id}/add|remove`，走 `issue_service`，落 `labels`/`issue_labels`） | 读；写 `LABEL_MANAGE`；加/移按 Issue 作者或管理员 |
 | `file_comment_controller` | 4 | 行内评论 CRUD/回复 | 读/作者或管理员 |
 | `lfs_controller` | 6 + 1 | batch、upload、download、verify、delete | batch 用户凭证 + transfer token |
 | `branch_controller` | 10 | 分支 CRUD、保护设置、合并检查 | 读 + `repo:write/admin` |
