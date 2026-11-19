@@ -32,7 +32,7 @@ async def handle_subscribe_logs(connection: Connection, data: Dict[str, Any]) ->
     handler = get_websocket_log_handler()
     filters = data.get("filters", {})
 
-    levels = filters.get("levels", ["INFO", "WARNING", "ERROR"])
+    levels = filters.get("levels") or None
     loggers = filters.get("loggers")
     keywords = filters.get("keywords")
 
@@ -57,13 +57,14 @@ async def handle_subscribe_logs(connection: Connection, data: Dict[str, Any]) ->
     #
     # 历史必须按**同一套过滤器**筛选，否则订阅 ERROR 后的首屏仍会灌满 INFO：
     # 实时帧按过滤器放行，而历史帧全量回放，两者口径不一致。
-    # 单级别的订阅直接下推给 buffer；多级别时在 Python 侧过滤。
+    # ``levels`` 为 None/空表示不过滤（「全部级别」）；单级别下推给 buffer，
+    # 多级别在 Python 侧过滤。
     history_count = data.get("history_count", 50)
-    level_filter = levels[0] if len(levels) == 1 else None
+    level_filter = levels[0] if levels and len(levels) == 1 else None
     recent_logs = await handler.buffer.get_recent(
         count=history_count, level=level_filter
     )
-    if len(levels) > 1:
+    if levels and len(levels) > 1:
         allowed = {item.upper() for item in levels}
         recent_logs = [log for log in recent_logs if log.level.upper() in allowed]
 

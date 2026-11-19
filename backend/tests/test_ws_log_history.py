@@ -109,3 +109,23 @@ class TestLogHistoryFiltering:
 
         assert _history(conn) == []
         assert any(frame.get("type") == "error" for frame in conn.sent)
+
+    async def test_omitted_levels_means_no_filter(self, mixed_handler, monkeypatch):
+        """「全部级别」= 不传 levels，此时不得默认砍掉 DEBUG 等其它级别"""
+        monkeypatch.setattr(
+            log_handler, "get_websocket_log_handler", lambda: mixed_handler
+        )
+        conn = _FakeConnection()
+        conn.metadata = {"is_admin": True}
+
+        await log_handler.handle_subscribe_logs(
+            conn, {"filters": {}, "history_count": 50}
+        )
+
+        frames = _history(conn)
+        messages = [log["message"] for log in frames[0]["logs"]]
+        # 四条全在，含 WARNING 与 INFO——没有被默认级别集合截断
+        assert messages == ["info-1", "error-1", "info-2", "warn-1"]
+        # 订阅确认里 levels 应为 None（前端据此显示「全部」）
+        subscribed = [f for f in conn.sent if f.get("type") == "logs_subscribed"]
+        assert subscribed[0]["filters"]["levels"] is None
