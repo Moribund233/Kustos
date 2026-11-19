@@ -6110,12 +6110,17 @@ export interface paths {
          * Get Recent Errors
          * @description 获取最近的错误日志（仅管理员可用）
          *
+         *     数据源是 ``audit.log`` 里 ``status_code >= 500`` 的 HTTP 条目：中间件把
+         *     这类响应用 ERROR 级记录，条目自带方法、路径、用户与错误摘要。4xx 属预期
+         *     拒绝，不在本列表内。
+         *
          *     Args:
-         *         limit: 返回条目数量限制
+         *         limit: 返回条目数上限
+         *         days: 向前回看的天数（含今天）；窗口外的错误不返回
          *         current_user: 当前管理员用户
          *
          *     Returns:
-         *         list[ErrorLogEntry]: 错误日志列表
+         *         list[ErrorLogEntry]: 错误日志列表（时间**新→旧**）
          */
         get: operations["get_recent_errors_api_v1_errors_recent_get"];
         put?: never;
@@ -16850,7 +16855,10 @@ export interface operations {
     get_recent_errors_api_v1_errors_recent_get: {
         parameters: {
             query?: {
+                /** @description 返回条目数上限 */
                 limit?: number;
+                /** @description 向前回看的天数（含今天，1-90） */
+                days?: number;
             };
             header?: never;
             path?: never;
