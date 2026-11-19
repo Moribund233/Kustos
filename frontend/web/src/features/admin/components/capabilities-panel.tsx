@@ -4,6 +4,13 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTranslation } from "react-i18next";
 
@@ -42,6 +49,8 @@ interface MetricsPoint {
   mem_mb?: number | null;
 }
 
+type MetricsRange = "5m" | "30m" | "1h" | "6h" | "24h";
+
 interface MetricsResponse {
   range?: string;
   source?: string;
@@ -74,6 +83,9 @@ function CapabilitySkeleton({ rows }: { rows: number }) {
 }
 
 export function CapabilitiesPanel() {
+  // 时序窗口进 queryKey，必须在 metricsQuery 之前声明
+  const [metricsRange, setMetricsRange] = useState<MetricsRange>("1h");
+
   const keyQuery = useApiQuery<KeyStatus>({
     queryKey: ["admin", "agent-key-status"],
     queryFn: async () =>
@@ -95,13 +107,12 @@ export function CapabilitiesPanel() {
   });
 
   const metricsQuery = useApiQuery<MetricsResponse>({
-    queryKey: ["admin", "metrics", "1h"],
+    queryKey: ["admin", "metrics", metricsRange],
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/app/metrics/timeseries", { params: { query: { range: "1h" } } }),
+        await api.GET("/api/app/metrics/timeseries", { params: { query: { range: metricsRange } } }),
       ) as unknown as MetricsResponse,
   });
-
   const [retention, setRetention] = useState("30");
   const { t } = useTranslation();
   const cleanupMutation = useApiMutation<unknown, void>(
@@ -187,7 +198,26 @@ export function CapabilitiesPanel() {
       </section>
 
       <section className="border-edge-1 bg-ink-850/40 rounded-[10px] border p-4">
-        <h3 className="text-bone text-sm font-semibold">{t("admin.capMetrics")}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-bone text-sm font-semibold">{t("admin.capMetrics")}</h3>
+          {/* 后端支持 5m/30m/1h/6h/24h 五个窗口，此前写死 1h */}
+          <Select value={metricsRange} onValueChange={(value) => setMetricsRange(value as MetricsRange)}>
+            <SelectTrigger
+              size="sm"
+              aria-label={t("admin.metricsRangeAria")}
+              className="border-edge-2 bg-ink-900/60 text-bone-2 ml-auto h-6 w-auto gap-1 border px-1.5 text-xs"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {["5m", "30m", "1h", "6h", "24h"].map((item) => (
+                <SelectItem key={item} value={item} className="font-mono text-xs">
+                  {item}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         {errorText(metricsQuery.error, t) ? (
           <p className="text-muted-2 mt-2 text-xs">{errorText(metricsQuery.error, t)}</p>
         ) : metricsQuery.isPending ? (
