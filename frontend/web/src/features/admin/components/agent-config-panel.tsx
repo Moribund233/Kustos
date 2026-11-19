@@ -7,16 +7,16 @@ import { PlugZap } from "lucide-react";
 import { Lamp } from "@/components/kit/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { SkeletonRows } from "@/components/kit/skeletons";
 
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
+import {
+  ConfigField,
+} from "@/features/admin/components/config-field";
+import {
+  coerceConfigInput,
+  toConfigDraft,
+} from "@/features/admin/components/config-values";
 import {
   fetchAgentConfig,
   fetchAgentModels,
@@ -77,33 +77,10 @@ const GROUPS: { key: string; fields: string[] }[] = [
   },
 ];
 
-/** 布尔字段用开关渲染，其余按输入框；数字仍在提交时转回 number。 */
-const BOOL_FIELDS = new Set(["enabled", "triggers_enabled"]);
-
-/** 后端对这些键接受字符串枚举，用下拉而不是自由输入。 */
-const SELECT_FIELDS = new Set(["provider"]);
-
 type Draft = Record<string, string>;
 
-function toDraft(config: AgentConfigValues): Draft {
-  const draft: Draft = {};
-  for (const [key, value] of Object.entries(config)) {
-    draft[key] = value === null || value === undefined ? "" : String(value);
-  }
-  return draft;
-}
-
-/** 按原值类型还原：数字转 number、布尔转 bool，其余保持字符串交后端校验。 */
-function coerce(original: unknown, input: string): unknown {
-  if (typeof original === "number") {
-    const parsed = Number(input);
-    return Number.isFinite(parsed) ? parsed : input;
-  }
-  if (typeof original === "boolean") {
-    return input === "true";
-  }
-  return input;
-}
+const toDraft = (config: AgentConfigValues) => toConfigDraft(config);
+const coerce = coerceConfigInput;
 
 export function AgentConfigPanel() {
   const { t } = useTranslation();
@@ -276,11 +253,10 @@ export function AgentConfigPanel() {
 
         <div className="grid gap-3 px-4 py-3 sm:grid-cols-2">
           {GROUPS[0]!.fields.map((key) => (
-            <Field
+            <ConfigField
               key={key}
               name={key}
               value={draft[key] ?? ""}
-              original={config[key]}
               source={meta.source[key]}
               editable={editable.has(key)}
               restart={restartKeys.has(key)}
@@ -362,11 +338,10 @@ export function AgentConfigPanel() {
           </div>
           <div className="grid gap-3 px-4 py-3 sm:grid-cols-2 lg:grid-cols-3">
             {group.fields.map((key) => (
-              <Field
+              <ConfigField
                 key={key}
                 name={key}
                 value={draft[key] ?? ""}
-                original={config[key]}
                 source={meta.source[key]}
                 editable={editable.has(key)}
                 restart={restartKeys.has(key)}
@@ -382,83 +357,6 @@ export function AgentConfigPanel() {
   );
 }
 
-/** 单个字段：标签 + 输入 + 来源/生效方式徽标。env 钉死的只读展示。 */
-function Field(props: {
-  name: string;
-  value: string;
-  original: unknown;
-  source?: string;
-  editable: boolean;
-  restart: boolean;
-  providers: { id: string; label: string }[];
-  modelOptions: string[];
-  onChange: (next: string) => void;
-}) {
-  const { t } = useTranslation();
-  const locked = !props.editable || props.source === "env";
-
-  return (
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="flex items-center gap-1.5">
-        <span className="text-muted-2 font-mono text-2xs">{props.name}</span>
-        {props.source === "env" ? (
-          <span className="text-amber-2 text-2xs">env</span>
-        ) : props.restart ? (
-          <span className="text-amber-2 text-2xs">{t("admin.agentNeedsRestart")}</span>
-        ) : null}
-        {locked ? <span className="text-faint text-2xs">{t("admin.agentReadOnly")}</span> : null}
-      </span>
-      {locked ? (
-        <span className="text-muted truncate font-mono text-xs">{props.value || "—"}</span>
-      ) : BOOL_FIELDS.has(props.name) ? (
-        <Select
-          value={props.value === "true" ? "true" : "false"}
-          onValueChange={props.onChange}
-        >
-          <SelectTrigger size="sm" className="h-8 w-full border-edge-2 bg-ink-900/60 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="true">{t("admin.agentOn")}</SelectItem>
-            <SelectItem value="false">{t("admin.agentOff")}</SelectItem>
-          </SelectContent>
-        </Select>
-      ) : SELECT_FIELDS.has(props.name) && props.providers.length ? (
-        <Select value={props.value} onValueChange={props.onChange}>
-          <SelectTrigger size="sm" className="h-8 w-full border-edge-2 bg-ink-900/60 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {props.providers.map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : props.name === "model" && props.modelOptions.length ? (
-        <Select value={props.value} onValueChange={props.onChange}>
-          <SelectTrigger size="sm" className="h-8 w-full border-edge-2 bg-ink-900/60 font-mono text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {props.modelOptions.slice(0, 50).map((id) => (
-              <SelectItem key={id} value={id} className="font-mono text-xs">
-                {id}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : (
-        <Input
-          value={props.value}
-          onChange={(event) => props.onChange(event.target.value)}
-          className="h-8 font-mono text-xs"
-        />
-      )}
-    </label>
-  );
-}
 
 /** 探测结果行：连通性失败是软失败（200 + ok=false），就地展示错误码。 */
 function ProbeResult({ result }: { result: AgentProbeResult }) {
