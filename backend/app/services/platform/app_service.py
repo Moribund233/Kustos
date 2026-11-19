@@ -206,10 +206,14 @@ class AppService:
 
     def _check_permission(self, is_debug: bool, is_admin: bool) -> None:
         """
-        检查操作权限
+        检查操作权限（第二道防线）
+
+        两个标志都由 :func:`app.api.guards._resolve_app_permission` 判定后传入：
+        ``is_debug`` 为真意味着请求已通过「debug + 本机来源」的校验，服务层
+        无法也不该重新判定来源，只拒绝两者皆假的调用。
 
         Args:
-            is_debug: 是否调试模式
+            is_debug: 是否调试模式（已含本机来源校验）
             is_admin: 是否管理员
 
         Raises:
@@ -217,8 +221,9 @@ class AppService:
         """
         if not is_debug and not is_admin:
             raise AuthorizationException(
-                detail="该操作需要本地认证或调试模式"
-            , error_code="app_local_auth_required")
+                detail="该操作需要管理员权限",
+                error_code="app_admin_required",
+            )
 
     def shutdown(self, is_debug: bool = False, is_admin: bool = False, force: bool = False) -> bool:
         """

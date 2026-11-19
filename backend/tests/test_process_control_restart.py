@@ -427,3 +427,39 @@ class TestDangerPermission:
         assert app_guard._is_trusted_proxy("172.18.0.2") is False
         assert app_guard._is_trusted_proxy("127.0.0.1") is True
         assert app_guard._is_trusted_proxy("::1") is True
+
+
+class TestAppPermissionIsSingleSource:
+    """读 / 写两档共用同一裁决点：debug 不得把登录用户升级成管理员
+
+    debug 是部署方的全局开关而非身份。若读侧只看 ``debug=true``，远程任意
+    已登录用户即可读配置拓扑、日志与密钥「是否已配置」；写侧若再看来源，
+    两档口径就不一致了。
+    """
+
+    def test_debug_never_grants_admin_flag(self, monkeypatch):
+        """debug + 本机来源放行时，is_admin 仍为 False（不冒充管理员身份）"""
+        monkeypatch.setattr(
+            app_guard, "get_config",
+            lambda: SimpleNamespace(app=SimpleNamespace(debug=True)),
+        )
+        monkeypatch.setattr(app_guard, "_is_loopback", lambda request: True)
+        user = SimpleNamespace(is_admin=False)
+
+        is_debug, is_admin = app_guard._resolve_app_permission(None, user)
+        assert (is_debug, is_admin) == (True, False)
+
+    def test_both_guards_share_the_resolver(self, monkeypatch):
+        """两档门禁对同一输入给出同一结论（不接受读宽松/写严格两套）"""
+        monkeypatch.setattr(
+            app_guard, "get_config",
+            lambda: SimpleNamespace(app=SimpleNamespace(debug=False)),
+        )
+        user = SimpleNamespace(is_admin=False)
+        for guard in (
+            app_guard.check_app_permission,
+            app_guard.check_app_danger_permission,
+        ):
+            with pytest.raises(app_guard.AuthorizationException) as exc:
+                guard(None, user)
+            assert exc.value.error_code == "app_admin_required"

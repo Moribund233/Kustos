@@ -20,9 +20,10 @@ def service():
 
 
 def test_check_permission_requires_debug_or_admin(service):
-    """非调试且非管理员应拒绝；任一满足则放行"""
-    with pytest.raises(AuthorizationException):
+    """非调试且非管理员应拒绝；任一满足则放行（第二道防线，来源已由守卫判定）"""
+    with pytest.raises(AuthorizationException) as exc:
         service._check_permission(is_debug=False, is_admin=False)
+    assert exc.value.error_code == "app_admin_required"
 
     service._check_permission(is_debug=True, is_admin=False)
     service._check_permission(is_debug=False, is_admin=True)
@@ -318,8 +319,10 @@ def test_set_debug_mode_requires_admin():
     """非管理员切换调试模式抛 AuthorizationException"""
     from app.services.platform.config_service import ConfigService
 
-    with pytest.raises(AuthorizationException):
+    with pytest.raises(AuthorizationException) as exc:
         ConfigService().set_debug_mode(True, is_admin=False)
+    assert exc.value.error_code == "config_admin_required"
+
 
 def test_get_process_info_reuses_psutil_instance(monkeypatch):
     """psutil.Process 必须复用实例，否则 cpu_percent(interval=None) 恒为 0"""

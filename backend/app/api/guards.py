@@ -161,40 +161,12 @@ def require_repo_action(action: Action, action_description: Optional[str] = None
 # ============== 应用管理权限（/api/app/*） ==============
 
 
-def check_app_permission(
-    current_user: User = Depends(get_current_user),
-) -> tuple[bool, bool]:
-    """
-    检查应用管理权限（仅 JWT 管理员可访问）
-
-    Args:
-        current_user: 当前认证用户
-
-    Returns:
-        tuple[bool, bool]: (是否调试模式, 是否管理员)
-
-    Raises:
-        AuthorizationException: 权限不足
-    """
-    config = get_config()
-    is_debug = config.app.debug
-    is_admin = current_user.is_admin
-
-    if not is_debug and not is_admin:
-        raise AuthorizationException(
-            detail="该操作需要管理员权限或调试模式",
-            error_code="app_admin_or_debug_required",
-        )
-
-    return is_debug, is_admin
-
-
 def _is_trusted_proxy(peer_host: str) -> bool:
     """直连 peer 是否为可信代理：本机回环，或网关容器（按 compose 服务名解析）。
 
     网关（nginx）对每个请求用 ``$remote_addr`` **覆写** ``X-Real-IP``，该头
     只有在直连 peer 是网关时才可信；同 docker 网络内其它容器可伪造
-    ``X-Real-IP=127.0.0.1`` 冒充本机来源，绕过 debug 模式的本机限制。
+    ``X-Real-IP=127.0.0.1`` 冒充本机来源，绕过 debug 模式的本机来源限制。
     网关不可解析（单容器部署/测试）时仅回环可信。
     """
     if peer_host in ("localhost", "::1") or peer_host.startswith("127."):
@@ -231,28 +203,15 @@ def _is_loopback(request: Request) -> bool:
     return ip == "localhost" or ip == "::1" or ip.startswith("127.")
 
 
-def check_app_danger_permission(
-    request: Request,
-    current_user: User = Depends(get_current_user),
-) -> tuple[bool, bool]:
-    """
-    危险操作权限：重启 / 关闭 / 配置写回 / 日志清理
+def _resolve_app_permission(request: Request, current_user: User) -> tuple[bool, bool]:
+    """``/api/app/*`` 的唯一裁决点：返回 ``(is_debug, is_admin)`` 供服务层二次校验。
 
     管理员恒放行；``KUSTOS_APP_DEBUG=true`` **只对来自本机的请求**放宽。
-    原实现是「debug 或 admin」——一次 ``debug=true`` 误配，就等于把重启、
-    配置写回交给任意已登录用户。
-
-    读操作（GET config/status/logs/components…）仍用 ``check_app_permission``。
-
-    Args:
-        request: 当前请求（用于判定来源是否本机）
-        current_user: 当前认证用户
-
-    Returns:
-        tuple[bool, bool]: (是否调试模式, 是否管理员)，供服务层二次校验
+    debug 是部署方的全局开关，不是身份：它不能把任意已登录用户升级成管理员，
+    因此读与写同用这一处判定，不再分「读宽松 / 写严格」两套口径。
 
     Raises:
-        AuthorizationException: 权限不足（403）
+        AuthorizationException: 非管理员且未命中「debug + 本机来源」（403）
     """
     is_debug = get_config().app.debug
     is_admin = current_user.is_admin
@@ -266,3 +225,50 @@ def check_app_danger_permission(
         detail="该操作需要管理员权限（调试模式下仅对本机来源开放）",
         error_code="app_admin_required",
     )
+
+
+def check_app_permission(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> tuple[bool, bool]:
+    """
+    应用管理只读权限（配置 / 日志 / agent 与 search 配置视图）
+
+    与 ``check_app_danger_permission`` 同口径：管理员恒放行，``debug`` 只对
+    本机来源放宽。读侧并不比写侧更无害——配置拓扑、日志与密钥「是否已配置」
+    都在这条链路上。
+
+    Args:
+        request: 当前请求（用于判定来源是否本机）
+        current_user: 当前认证用户
+
+    Returns:
+        tuple[bool, bool]: (是否调试模式, 是否管理员)
+
+    Raises:
+        AuthorizationException: 权限不足（403 ``app_admin_required``）
+    """
+    return _resolve_app_permission(request, current_user)
+
+
+def check_app_danger_permission(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> tuple[bool, bool]:
+    """
+    危险操作权限：重启 / 关闭 / 配置写回 / 日志清理
+
+    与 ``check_app_permission`` 共用 :func:`_resolve_app_permission`——两档的
+    差别只在「能做多危险的事」，不在「谁能进来」。
+
+    Args:
+        request: 当前请求（用于判定来源是否本机）
+        current_user: 当前认证用户
+
+    Returns:
+        tuple[bool, bool]: (是否调试模式, 是否管理员)，供服务层二次校验
+
+    Raises:
+        AuthorizationException: 权限不足（403 ``app_admin_required``）
+    """
+    return _resolve_app_permission(request, current_user)

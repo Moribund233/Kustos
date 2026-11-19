@@ -20,8 +20,8 @@
 
 角色词汇表以 ``core.constants.VALID_ROLES``（owner/admin/developer/readonly）为准。
 
-注意：全局管理面（admin 控制台的 ``is_debug or is_admin`` 门禁）不属仓库域，
-不在本矩阵内。
+注意：全局管理面（admin 控制台的 ``/api/app/*`` 门禁）不属仓库域，
+不在本矩阵内；其裁决点在 ``app.api.guards``。
 """
 import enum
 from typing import FrozenSet, Optional

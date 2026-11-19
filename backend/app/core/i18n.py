@@ -96,14 +96,6 @@ ERROR_MESSAGES: dict[str, dict[str, str]] = {
     # =========================================================
     # 应用管理 / 配置
     # =========================================================
-    "app_admin_or_debug_required": {
-        LOCALE_ZH: "该操作需要管理员权限或调试模式",
-        LOCALE_EN: "This operation requires admin privileges or debug mode",
-    },
-    "app_local_auth_required": {
-        LOCALE_ZH: "该操作需要本地认证或调试模式",
-        LOCALE_EN: "This operation requires local authentication or debug mode",
-    },
     "app_invalid_date_format": {
         LOCALE_ZH: "日期格式无效，应为 YYYY-MM-DD",
         LOCALE_EN: "Invalid date format. Expected YYYY-MM-DD",
@@ -119,10 +111,6 @@ ERROR_MESSAGES: dict[str, dict[str, str]] = {
     "app_log_read_failed": {
         LOCALE_ZH: "读取日志文件失败",
         LOCALE_EN: "Failed to read log files",
-    },
-    "config_debug_or_admin_required": {
-        LOCALE_ZH: "该操作需要调试模式或管理员权限",
-        LOCALE_EN: "This operation requires debug mode or admin privileges",
     },
     "config_validation_failed": {
         LOCALE_ZH: "配置验证失败",

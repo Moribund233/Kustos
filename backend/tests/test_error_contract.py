@@ -89,23 +89,22 @@ class TestErrorEnvelope:
         assert resp_en.json()["detail"] == "Admin privileges required"
 
     def test_403_app_admin_required_translates(self, test_client: TestClient, auth_headers: dict):
-        """check_app_permission 这类既有 error_code 也补齐词条，文案不再只有中文
+        """``/api/app/*`` 门禁的 error_code 统一为 ``app_admin_required``
 
-        审计端点收紧为 admin-only（改走 get_current_admin_user →
-        `admin_required`），本码锚点改用同样依赖 check_app_permission 的
-        `GET /api/app/config`。
+        读与写两档共用同一裁决点（管理员恒放行，debug 只对本机来源放宽），
+        因此不再有 ``app_admin_or_debug_required`` 这类分档错误码。
         """
         resp = test_client.get("/api/app/config", headers=auth_headers)
         assert resp.status_code == 403
         body, err = _envelope(resp)
-        assert err["error_code"] == "app_admin_or_debug_required"
-        assert body["detail"] == "该操作需要管理员权限或调试模式"
+        assert err["error_code"] == "app_admin_required"
+        assert body["detail"] == "该操作需要管理员权限（调试模式下仅对本机来源开放）"
 
         resp_en = test_client.get(
             "/api/app/config", headers={**auth_headers, "Accept-Language": "en"}
         )
         assert resp_en.json()["detail"] == (
-            "This operation requires admin privileges or debug mode"
+            "Admin privileges required (in debug mode only loopback sources are allowed)"
         )
 
     def test_403_audit_is_admin_only(self, test_client: TestClient, auth_headers: dict):

@@ -69,7 +69,7 @@ class TestPermissions:
         ):
             resp = test_client.get(path, headers=auth_headers)
             assert resp.status_code == 403, path
-            assert _err(resp)["error_code"] == "app_admin_or_debug_required"
+            assert _err(resp)["error_code"] == "app_admin_required"
 
     def test_non_admin_probe_denied(self, test_client, auth_headers):
         resp = test_client.post(

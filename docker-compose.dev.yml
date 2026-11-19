@@ -74,7 +74,10 @@ services:
       # REDIS_URL: ${REDIS_URL:-redis://host.docker.internal:6379/0}
       # JWT 密钥（必需修改！）
       KUSTOS_SECURITY_SECRET_KEY: ${KUSTOS_SECURITY_SECRET_KEY:?错误：请设置 JWT 密钥到 .env 文件}
-      # 调试模式
+      # 调试模式【危险】：开启后管理面（/api/app/*）对**本机来源**的任意已登录
+      # 用户放行，而注册端点 POST /api/v1/users 本身无认证。因此 debug=true 相当于：
+      # 能访问本栈的人自助注册 → 从本机来源访问 → 拿到运维读写权。
+      # 仅限单机自用；dev 网关默认放行全部内网段，别把栈暴露给不受信任的网段。
       KUSTOS_APP_DEBUG: "true"
       KUSTOS_STRESS_TEST: "false"
       # 开发模式：启动时自动执行迁移 + 管理员引导（幂等）

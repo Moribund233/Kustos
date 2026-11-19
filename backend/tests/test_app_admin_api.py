@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
+import app.api.guards as app_guard
 import app.api.v1.app_controller as app_ctl
 import app.api.v1.debug_controller as dbg_ctl
 
@@ -29,15 +30,30 @@ def _debug_off(monkeypatch):
         "get_config",
         lambda: SimpleNamespace(app=SimpleNamespace(debug=False)),
     )
+    monkeypatch.setattr(
+        app_guard,
+        "get_config",
+        lambda: SimpleNamespace(app=SimpleNamespace(debug=False)),
+    )
 
 
 def _debug_on(monkeypatch):
-    """模拟 debug 模式开启（供 require_debug_mode 通过）"""
-    monkeypatch.setattr(
-        dbg_ctl,
-        "get_config",
-        lambda: SimpleNamespace(app=SimpleNamespace(debug=True)),
-    )
+    """模拟 debug 模式开启（供 require_debug_mode 与管理面门禁判定）"""
+    for module in (dbg_ctl, app_guard):
+        monkeypatch.setattr(
+            module,
+            "get_config",
+            lambda: SimpleNamespace(app=SimpleNamespace(debug=True)),
+        )
+
+
+def _trust_proxy(monkeypatch):
+    """把 TestClient 直连 peer（固定 "testclient"）视为可信代理。
+
+    仅隔离「X-Real-IP 回环放行」这一分支；可信来源本身的裁决由
+    ``test_process_control_restart.py`` 的单元用例覆盖。
+    """
+    monkeypatch.setattr(app_guard, "_is_trusted_proxy", lambda peer: True)
 
 
 # (method, path, json_payload)
@@ -65,6 +81,72 @@ class TestAppAdminGating:
         _debug_off(monkeypatch)
         r = test_client.request(method, path, json=payload, headers=auth_headers)
         assert r.status_code == 403, (method, path, r.status_code, r.text)
+
+
+class TestDebugReadScope:
+    """debug 模式对读端点同样只放宽给本机来源（与危险操作同口径）
+
+    debug 是部署方的一个全局开关，不是身份：若读侧只判断 ``debug=true``，
+    远程的任意已登录用户就能读到配置拓扑、日志与密钥「是否已配置」。
+    """
+
+    READ_CALLS = [
+        ("GET", "/api/app/config", None),
+        ("POST", "/api/app/config/validate", None),
+        ("GET", "/api/app/logs", None),
+        ("GET", "/api/app/logs/content", None),
+        ("GET", "/api/app/agent/config", None),
+        ("GET", "/api/app/agent/key-status", None),
+        ("GET", "/api/app/search/config", None),
+    ]
+
+    @pytest.mark.parametrize("method,path,payload", READ_CALLS)
+    def test_remote_source_denied_in_debug(
+        self, test_client, auth_headers, monkeypatch, method, path, payload
+    ):
+        """debug=true + 远程来源 → 403（debug 不得把全部登录用户升级成管理员）"""
+        _debug_on(monkeypatch)
+        _trust_proxy(monkeypatch)
+        r = test_client.request(method, path, json=payload, headers=auth_headers)
+        assert r.status_code == 403, (method, path, r.status_code, r.text)
+
+    @pytest.mark.parametrize("method,path,payload", READ_CALLS)
+    def test_loopback_allowed_in_debug(
+        self, test_client, auth_headers, monkeypatch, method, path, payload
+    ):
+        """debug=true + 本机来源 → 放行（部署终端上的运维口子）"""
+        _debug_on(monkeypatch)
+        _trust_proxy(monkeypatch)
+        r = test_client.request(
+            method, path, json=payload,
+            headers={**auth_headers, "X-Real-IP": "127.0.0.1"},
+        )
+        assert r.status_code == 200, (method, path, r.status_code, r.text)
+
+    def test_admin_allowed_remotely_without_debug(self, test_client, admin_headers,
+                                                  monkeypatch):
+        """管理员恒放行，与来源和 debug 都无关"""
+        _debug_off(monkeypatch)
+        r = test_client.get("/api/app/config", headers=admin_headers)
+        assert r.status_code == 200
+
+    def test_untrusted_peer_x_real_ip_ignored(self, test_client, auth_headers,
+                                              monkeypatch):
+        """不可信 peer 伪造 X-Real-IP=127.0.0.1 不得冒充本机来源"""
+        _debug_on(monkeypatch)
+        r = test_client.get(
+            "/api/app/config", headers={**auth_headers, "X-Real-IP": "127.0.0.1"}
+        )
+        assert r.status_code == 403
+
+    def test_forwarded_for_is_not_trusted(self, test_client, auth_headers, monkeypatch):
+        """X-Forwarded-For 首段可被客户端伪造，不得用作回环判定"""
+        _debug_on(monkeypatch)
+        _trust_proxy(monkeypatch)
+        r = test_client.get(
+            "/api/app/config", headers={**auth_headers, "X-Forwarded-For": "127.0.0.1"}
+        )
+        assert r.status_code == 403
 
 
 class TestStatusEndpoint:

@@ -37,10 +37,9 @@ class ConfigService:
     ALLOWED_CONFIG_SECTIONS = writable_sections()
     #: 整节拒绝通用 PUT 的节（派生；``system`` 为无模型遗留节，保持原文案）。
     PROTECTED_CONFIG_SECTIONS = protected_sections()
-    #: GET /api/app/config 的脱敏键（整值替换）。配置读取走
-    #: ``check_app_permission``（debug 或 admin 即放行）——dev compose 默认
-    #: debug=true，原实现把 ``security.secret_key`` 明文返回 = 任意登录用户
-    #: 可伪造 admin token。前端可编辑节（server/gunicorn/cors/database）
+    #: GET /api/app/config 的脱敏键（整值替换）。debug 只对本机来源放宽、
+    #: 且 ``security.secret_key`` 明文足以伪造 admin token——配置面永远脱敏，
+    #: 不因调用者是不是管理员而变。前端可编辑节（server/gunicorn/cors/database）
     #: 不含这些键，脱敏值不会被回写。
     SENSITIVE_CONFIG_KEYS = {
         "secret_key", "secret", "client_secret", "api_key", "access_key",
@@ -51,10 +50,13 @@ class ConfigService:
 
     def _check_permission(self, is_debug: bool, is_admin: bool) -> None:
         """
-        检查操作权限
+        检查操作权限（第二道防线）
+
+        两个标志都由 :func:`app.api.guards._resolve_app_permission` 判定后传入：
+        ``is_debug`` 为真意味着请求已通过「debug + 本机来源」的校验。
 
         Args:
-            is_debug: 是否调试模式
+            is_debug: 是否调试模式（已含本机来源校验）
             is_admin: 是否管理员
 
         Raises:
@@ -62,8 +64,9 @@ class ConfigService:
         """
         if not is_debug and not is_admin:
             raise AuthorizationException(
-                detail="该操作需要调试模式或管理员权限"
-            , error_code="config_debug_or_admin_required")
+                detail="该操作需要管理员权限",
+                error_code="app_admin_required",
+            )
 
     def get_config(self, section: Optional[str] = None) -> Dict[str, Any]:
         """

@@ -176,11 +176,16 @@ manager.reload()                    # 强制重读
 
 | 端点 | 权限 | 说明 |
 | --- | --- | --- |
-| `GET /api/app/config` | debug 或 admin | 返回脱敏配置 + 来源元数据 |
-| `POST /api/app/config` | debug 或 admin | 通用写入，按 `SECTION_META` 逐节/逐键校验 |
-| `POST /api/app/config/reset` | 危险权限 | 用模板重置 `app_config` |
-| `POST /api/app/config/validate` | 危险权限 | 预校验，不写入 |
-| `POST /api/app/debug` | 危险权限 | 切换 debug 模式 |
+| `GET /api/app/config` | 管理面读 | 返回脱敏配置 + 来源元数据 |
+| `POST /api/app/config` | 管理面危险 | 通用写入，按 `SECTION_META` 逐节/逐键校验 |
+| `POST /api/app/config/reset` | 管理面危险 | 用模板重置 `app_config` |
+| `POST /api/app/config/validate` | 管理面读 | 预校验，不写入 |
+| `POST /api/app/debug` | 纯 admin | 切换 debug 模式 |
+
+**管理面两档的共同口径（`api/guards.py::_resolve_app_permission`）**：管理员恒放行；
+`KUSTOS_APP_DEBUG=true` **只对来自本机的请求**放宽，读与写同一判定。debug 是部署方
+的全局开关，不是身份——它不把已登录用户升级成管理员，`is_admin` 标志也不会因此为真。
+来源判定用 `$remote_addr`（经可信代理时才采信 `X-Real-IP`，`X-Forwarded-For` 不采信）。
 
 **可写规则（`config_schema.py`）**：
 
