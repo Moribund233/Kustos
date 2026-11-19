@@ -9,6 +9,13 @@ import { MarkdownEditor } from "@/components/editor/markdown-editor";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Chip, Lamp, RailBlock, Stage, StatusPill, ToneAvatar, type DockTab } from "@/components/kit/kit";
 import {
@@ -37,6 +44,9 @@ import { useRepoStore } from "@/stores/repo-store";
 import i18n from "@/lib/i18n";
 import { useUiStore } from "@/stores/ui-store";
 import { cn } from "@/lib/utils";
+
+/** Radix Select 的 value 不允许空串：未指派用哨兵顶上，提交判回 null。 */
+const ASSIGNEE_NONE = "__none__";
 
 /** 优先级分组：列表按带吸顶组头的优先级带排列，回答「先看哪个」；critical 并入高优先级带。 */
 const PRIORITY_GROUPS: {
@@ -849,22 +859,30 @@ function EditIssueDialog({
             ))}
           </div>
 
-          <label className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
             <span className="text-faint text-2xs font-semibold tracking-[0.12em] uppercase">{t("issue.assignee")}</span>
-            <select
-              value={assigneeId}
-              onChange={(event) => setAssigneeId(event.target.value)}
-              aria-label={t("issue.assigneeAria")}
-              className="border-edge-2 bg-ink-900 text-bone-2 focus:border-amber/45 h-[30px] min-w-0 flex-1 rounded-md border px-2 text-xs focus-visible:outline-none"
+            <Select
+              // Radix Select 不接受空串 value：未指派用哨兵顶上，提交前再判回
+              value={assigneeId || ASSIGNEE_NONE}
+              onValueChange={(value) => setAssigneeId(value === ASSIGNEE_NONE ? "" : value)}
             >
-              <option value="">{t("issue.unassigned")}</option>
-              {candidates.map((member) => (
-                <option key={member.user?.id} value={member.user?.id}>
-                  {member.user?.full_name || member.user?.username}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger
+                size="sm"
+                aria-label={t("issue.assigneeAria")}
+                className="border-edge-2 bg-ink-900 text-bone-2 h-[30px] min-w-0 flex-1 w-auto gap-1.5 border px-2 text-xs"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ASSIGNEE_NONE}>{t("issue.unassigned")}</SelectItem>
+                {candidates.map((member) => (
+                  <SelectItem key={member.user?.id} value={member.user?.id ?? ASSIGNEE_NONE}>
+                    {member.user?.full_name || member.user?.username}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
           {labels.length ? (
             <div className="flex flex-wrap gap-1" aria-label={t("issue.chooseLabelsAria")}>

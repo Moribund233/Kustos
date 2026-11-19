@@ -10,7 +10,7 @@ import { CreateRepositoryDialog } from "@/features/repository/components/create-
 import { INSTANCE_SECTION, NAV_SECTIONS, type NavSection } from "@/components/layout/nav-sections";
 import { formatRelative } from "@/lib/datetime/format";
 import { cn } from "@/lib/utils";
-import { LOCALE_LABELS, SUPPORTED_LOCALES, type Locale } from "@/lib/i18n/locales";
+import { LOCALE_LABELS, normalizeLocale, type Locale } from "@/lib/i18n/locales";
 import { setLocale } from "@/lib/i18n";
 import { useAuthStore } from "@/stores/auth-store";
 import { useRepoStore, type RepoSummary } from "@/stores/repo-store";
@@ -20,12 +20,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
@@ -213,6 +208,9 @@ export function Sidebar() {
   const [createOpen, setCreateOpen] = useState(false);
   const sidebarCollapsed = useUiStore((state) => state.sidebarCollapsed);
 
+  const activeLocale = normalizeLocale(i18n.resolvedLanguage ?? i18n.language);
+  const nextLocale: Locale = activeLocale === "zh" ? "en" : "zh";
+
   if (sidebarCollapsed) return <SidebarDock />;
 
   return (
@@ -357,27 +355,22 @@ export function Sidebar() {
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSeparator />
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <Languages className="text-muted-2 size-[14px]" aria-hidden="true" />
-                {t("common.language")}
-                <span className="text-faint mr-0.5 text-2xs">
-                  {LOCALE_LABELS[(i18n.resolvedLanguage ?? i18n.language) as Locale]}
-                </span>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup
-                  value={i18n.resolvedLanguage ?? i18n.language}
-                  onValueChange={(value) => setLocale(value as Locale)}
-                >
-                  {SUPPORTED_LOCALES.map((locale) => (
-                    <DropdownMenuRadioItem key={locale} value={locale}>
-                      {LOCALE_LABELS[locale]}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
+            {/* 语言：单击在 zh/en 间直接切换，右侧保留当前语言显示。
+               只有两种受支持语言，二级单选菜单是多余的深度；桌面端左轨
+               同样是单击切换（shell.tsx 的 LanguageToggle）。 */}
+            <DropdownMenuItem
+              onSelect={(event) => {
+                // 阻止默认关闭菜单：切换语言后让用户继续停留，能立刻再点一次切回
+                event.preventDefault();
+                setLocale(nextLocale);
+              }}
+            >
+              <Languages className="text-muted-2 size-[14px]" aria-hidden="true" />
+              {t("common.language")}
+              <span className="text-faint mr-0.5 ml-auto text-2xs">
+                {LOCALE_LABELS[activeLocale]}
+              </span>
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onSelect={() => {

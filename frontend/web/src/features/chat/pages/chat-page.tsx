@@ -336,8 +336,19 @@ export function ChatPage() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[18px] pb-8">
+    <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1560px] flex-col px-[34px] pt-[30px] pb-6">
+      {/* 页头：与 Code / PR 等仓库页同款版式，排在框体外 */}
+      <header className="border-edge-1 flex flex-none items-end justify-between gap-7 border-b pb-5">
+        <div className="min-w-0">
+          <p className="text-faint text-xs font-semibold tracking-[0.16em] uppercase">KUSTOS</p>
+          <h1 className="font-display text-bone mt-[7px] text-[clamp(1.75rem,2.5vw,2.3rem)] leading-none font-medium tracking-tight">
+            {t("chat.title")}
+          </h1>
+        </div>
+      </header>
+
       <Stage
+        className="mt-5 min-h-0 flex-1"
         dock={[
           { id: "people", icon: Users, label: t("chat.members"), kicker: room?.name ?? "" },
           { id: "doc", icon: FileText, label: t("chat.sharedDocs"), kicker: room?.name ?? "" },
@@ -355,7 +366,7 @@ export function ChatPage() {
           )
         }
       >
-      <div className="border-edge-2 bg-ink-900/60 grid h-[calc(100vh-150px)] min-h-[600px] grid-cols-[218px_minmax(0,1fr)] overflow-hidden rounded-[14px] border">
+      <div className="border-edge-2 bg-ink-900/60 grid h-full min-h-[600px] grid-cols-[218px_minmax(0,1fr)] overflow-hidden rounded-[14px] border">
         <ChannelsColumn
           groups={groups}
           dms={dms ?? []}
@@ -591,11 +602,7 @@ function ChannelsColumn({
 
   return (
     <aside aria-label={t("chat.channels")} className="bg-ink-950/60 border-edge-2 flex min-w-0 flex-col overflow-hidden border-r">
-      <div className="flex-none px-[13px] pt-4 pb-[11px]">
-        <p className="text-faint text-2xs font-semibold tracking-[0.15em] uppercase">Kustos</p>
-        <h1 className="font-display text-bone mt-[5px] text-[1.6rem] leading-none font-medium">{t("chat.title")}</h1>
-      </div>
-      <div className="flex-none px-[11px] pb-[11px]">
+      <div className="flex-none px-[11px] pt-[13px] pb-[11px]">
         <div className="border-edge-2 bg-ink-900/70 focus-within:border-amber/40 flex h-[30px] items-center gap-1.5 rounded-md border px-2 transition-colors">
           <Search className="text-faint size-3" aria-hidden="true" />
           <input

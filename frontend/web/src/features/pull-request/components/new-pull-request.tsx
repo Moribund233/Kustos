@@ -13,6 +13,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useTranslation } from "react-i18next";
 
 import { api } from "@/lib/api/client";
@@ -26,7 +33,10 @@ interface BranchRow {
 }
 
 const SELECT_CLASS =
-  "border-edge-2 bg-ink-950/60 text-bone focus:border-amber/40 h-9 w-full rounded-md border px-2.5 text-sm focus-visible:outline-none transition-colors";
+  "h-9 w-full gap-1.5 border-edge-2 bg-ink-950/60 px-2.5 text-sm font-normal";
+
+/** Radix Select 的 value 不允许空串：源分支未定时用哨兵顶上，提交判回空串。 */
+const BRANCH_NONE = "__none__";
 
 /**
  * 新建 Pull Request。
@@ -165,45 +175,48 @@ export function NewPullRequestDialog({
             className="border-edge-2 bg-ink-950/60 text-bone placeholder:text-muted-2 focus:border-amber/40 min-h-[90px] w-full resize-none rounded-md border px-2.5 py-2 text-sm transition-colors focus-visible:outline-none"
           />
           <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5">
               <span className="text-muted-2 text-2xs font-semibold tracking-[0.13em] uppercase">
                 {t("pullRequest.sourceBranch")}
               </span>
-              <select
-                value={sourceBranch}
-                onChange={(event) => setSourceBranch(event.target.value)}
-                className={SELECT_CLASS}
-                aria-label={t("pullRequest.sourceBranch")}
+              <Select
+                value={sourceBranch || BRANCH_NONE}
+                onValueChange={(value) => setSourceBranch(value === BRANCH_NONE ? "" : value)}
               >
-                <option value="">{t("pullRequest.chooseBranch")}</option>
-                {branches
-                  .filter((branch) => branch.name !== targetBranch)
-                  .map((branch) => (
-                    <option key={branch.name} value={branch.name}>
-                      {branch.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1.5">
+                <SelectTrigger aria-label={t("pullRequest.sourceBranch")} className={SELECT_CLASS}>
+                  <SelectValue placeholder={t("pullRequest.chooseBranch")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={BRANCH_NONE}>{t("pullRequest.chooseBranch")}</SelectItem>
+                  {branches
+                    .filter((branch) => branch.name !== targetBranch)
+                    .map((branch) => (
+                      <SelectItem key={branch.name} value={branch.name}>
+                        {branch.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1.5">
               <span className="text-muted-2 text-2xs font-semibold tracking-[0.13em] uppercase">
                 {t("pullRequest.targetBranch")}
               </span>
-              <select
-                value={targetBranch}
-                onChange={(event) => setTargetBranch(event.target.value)}
-                className={SELECT_CLASS}
-                aria-label={t("pullRequest.targetBranch")}
-              >
-                {branches
-                  .filter((branch) => branch.name !== sourceBranch)
-                  .map((branch) => (
-                    <option key={branch.name} value={branch.name}>
-                      {branch.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
+              <Select value={targetBranch} onValueChange={setTargetBranch}>
+                <SelectTrigger aria-label={t("pullRequest.targetBranch")} className={SELECT_CLASS}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {branches
+                    .filter((branch) => branch.name !== sourceBranch)
+                    .map((branch) => (
+                      <SelectItem key={branch.name} value={branch.name}>
+                        {branch.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
           {branches.length > 0 && branches.every((branch) => branch.name === defaultBranch) ? (
             <p className="text-amber-2 text-xs">{t("pullRequest.onlyDefaultBranch")}</p>

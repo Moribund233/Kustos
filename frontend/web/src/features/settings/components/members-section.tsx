@@ -6,6 +6,13 @@ import { toast } from "sonner";
 import { Lamp, ToneAvatar } from "@/components/kit/kit";
 import { SkeletonText } from "@/components/kit/skeletons";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useTranslation } from "react-i18next";
 
 import { api } from "@/lib/api/client";
@@ -34,7 +41,10 @@ const ROLE_KEYS: Record<string, string> = {
 };
 
 const SELECT_CLASS =
-  "border-edge-2 bg-ink-950/60 text-bone focus:border-amber/40 h-7 rounded-md border px-1.5 text-xs focus-visible:outline-none transition-colors";
+  "h-8 min-w-0 w-auto gap-1.5 border-edge-2 bg-ink-950/60 px-2 text-xs font-normal";
+
+/** Radix Select 的 value 不允许空串：占位项用哨兵值，提交前再判回。 */
+const ADD_NONE = "__none__";
 
 /**
  * 仓库成员与角色。
@@ -45,7 +55,7 @@ const SELECT_CLASS =
 export function MembersSection({ repoId }: { repoId: string }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [addUserId, setAddUserId] = useState("");
+  const [addUserId, setAddUserId] = useState(ADD_NONE);
   const [addRole, setAddRole] = useState<string>("developer");
 
   const membersQuery = useApiQuery<MemberRow[]>({
@@ -98,7 +108,7 @@ export function MembersSection({ repoId }: { repoId: string }) {
     {
       onSuccess: () => {
         toast.success(t("settings.memberAdded"));
-        setAddUserId("");
+        setAddUserId(ADD_NONE);
         void refresh();
       },
       onError: (error) => toast.error(error.message),
@@ -162,20 +172,27 @@ export function MembersSection({ repoId }: { repoId: string }) {
                   <Lamp tone={member.is_active ? "good" : "neutral"} />
                   {isOwner ? null : (
                     <>
-                      <select
+                      <Select
                         value={member.role}
-                        aria-label={t("common.roleOf", { name })}
-                        onChange={(event) =>
-                          updateMutation.mutate({ userId: member.user_id, body: { role: event.target.value } })
+                        onValueChange={(value) =>
+                          updateMutation.mutate({ userId: member.user_id, body: { role: value } })
                         }
-                        className={SELECT_CLASS}
                       >
-                        {ROLES.map((role) => (
-                          <option key={role} value={role}>
-                            {t(ROLE_KEYS[role] ?? role)}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger
+                          size="sm"
+                          aria-label={t("common.roleOf", { name })}
+                          className={SELECT_CLASS}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {ROLES.map((role) => (
+                            <SelectItem key={role} value={role}>
+                              {t(ROLE_KEYS[role] ?? role)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                       <button
                         type="button"
                         className="text-muted-2 hover:text-amber-2 text-xs transition-colors"
@@ -205,35 +222,42 @@ export function MembersSection({ repoId }: { repoId: string }) {
         )}
 
         <div className="flex items-center gap-2">
-          <select
-            value={addUserId}
-            onChange={(event) => setAddUserId(event.target.value)}
-            aria-label={t("settings.addMember")}
-            className={`${SELECT_CLASS} h-8 min-w-0 flex-1`}
-          >
-            <option value="">{t("settings.addMember")}</option>
-            {candidates.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.username}
-              </option>
-            ))}
-          </select>
-          <select
-            value={addRole}
-            onChange={(event) => setAddRole(event.target.value)}
-            aria-label={t("settings.roleAdmin")}
-            className={`${SELECT_CLASS} h-8`}
-          >
-            {ROLES.map((role) => (
-              <option key={role} value={role}>
-                {t(ROLE_KEYS[role] ?? role)}
-              </option>
-            ))}
-          </select>
+          <Select value={addUserId} onValueChange={setAddUserId}>
+            <SelectTrigger
+              size="sm"
+              aria-label={t("settings.addMember")}
+              className={`${SELECT_CLASS} min-w-0 flex-1`}
+            >
+              <SelectValue placeholder={t("settings.addMember")} />
+            </SelectTrigger>
+            <SelectContent>
+              {candidates.map((user) => (
+                <SelectItem key={user.id} value={user.id}>
+                  {user.username}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={addRole} onValueChange={setAddRole}>
+            <SelectTrigger
+              size="sm"
+              aria-label={t("settings.roleAdmin")}
+              className={`${SELECT_CLASS} w-[120px] flex-none`}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ROLES.map((role) => (
+                <SelectItem key={role} value={role}>
+                  {t(ROLE_KEYS[role] ?? role)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Button
             size="sm"
             onClick={() => addMutation.mutate()}
-            disabled={!addUserId || addMutation.isPending}
+            disabled={addUserId === ADD_NONE || addMutation.isPending}
           >
             {t("settings.join")}
           </Button>

@@ -8,6 +8,13 @@ import { SkeletonCodeLines, SkeletonRows } from "@/components/kit/skeletons";
 import { RepoTabs } from "@/components/layout/repo-tabs";
 import { Button } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -109,25 +116,36 @@ export function CommitsPage() {
       <RepoTabs />
 
       <div className="mt-4 flex items-center gap-2.5">
-        <label className="text-muted-2 text-2xs font-semibold tracking-[0.13em] uppercase">
+        <span className="text-muted-2 text-2xs font-semibold tracking-[0.13em] uppercase">
           {t("commits.branch")}
-        </label>
-        <select
+        </span>
+        <Select
           value={ref}
-          onChange={(event) => {
-            setBranch(event.target.value);
+          onValueChange={(value) => {
+            setBranch(value);
             setPage(1);
           }}
-          aria-label={t("commits.branch")}
-          className="border-edge-2 bg-ink-950/60 text-bone focus:border-amber/40 h-8 rounded-md border px-2 font-mono text-xs focus-visible:outline-none"
         >
-          {(branchesQuery.data ?? []).map((item) => (
-            <option key={item.name} value={item.name}>
-              {item.name}
-            </option>
-          ))}
-          {!branchesQuery.data?.length ? <option value={ref}>{ref}</option> : null}
-        </select>
+          <SelectTrigger
+            size="sm"
+            aria-label={t("commits.branch")}
+            className="border-edge-2 bg-ink-950/60 text-bone h-8 w-auto min-w-[120px] gap-1.5 border px-2 font-mono text-xs"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(branchesQuery.data ?? []).map((item) => (
+              <SelectItem key={item.name} value={item.name} className="font-mono text-xs">
+                {item.name}
+              </SelectItem>
+            ))}
+            {!branchesQuery.data?.length ? (
+              <SelectItem value={ref} className="font-mono text-xs">
+                {ref}
+              </SelectItem>
+            ) : null}
+          </SelectContent>
+        </Select>
         <span className="text-faint ml-auto font-mono text-2xs">
           {t("commits.page", { page })}
         </span>
@@ -270,22 +288,27 @@ function ComparePanel({ repoId, defaultBranch }: { repoId: string; defaultBranch
           { label: t("commits.base"), value: base, onChange: setBase },
           { label: t("commits.head"), value: head, onChange: setHead },
         ].map((field) => (
-          <label key={field.label} className="flex flex-col gap-1">
+          <div key={field.label} className="flex flex-col gap-1">
             <span className="text-faint text-2xs font-semibold tracking-[0.12em] uppercase">
               {field.label}
             </span>
-            <select
-              value={field.value}
-              onChange={(event) => field.onChange(event.target.value)}
-              className="border-edge-2 bg-ink-950/60 text-bone h-8 rounded-md border px-2 font-mono text-xs focus-visible:outline-none"
-            >
-              {branches.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger
+                size="sm"
+                aria-label={field.label}
+                className="border-edge-2 bg-ink-950/60 text-bone h-8 w-full gap-1.5 border px-2 font-mono text-xs"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {branches.map((item) => (
+                  <SelectItem key={item.name} value={item.name} className="font-mono text-xs">
+                    {item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         ))}
         <Button size="sm" onClick={() => void runCompare()} disabled={!base || !head || base === head || pending}>
           {pending ? t("common.loading") : t("commits.runCompare")}

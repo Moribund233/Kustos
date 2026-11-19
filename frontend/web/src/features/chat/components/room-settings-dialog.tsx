@@ -19,6 +19,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -63,7 +70,10 @@ async function roomRequest(
 }
 
 const SELECT_CLASS =
-  "border-edge-2 bg-ink-950/60 text-bone focus:border-amber/40 h-8 rounded-md border px-2 text-xs focus-visible:outline-none transition-colors";
+  "h-8 w-auto min-w-0 gap-1.5 border-edge-2 bg-ink-950/60 px-2 text-xs font-normal";
+
+/** Radix Select 的 value 不允许空串：占位项用哨兵值，提交前再判回。 */
+const ADD_NONE = "__none__";
 
 /**
  * 房间设置：成员与角色、本人静音、删除会话。
@@ -88,7 +98,7 @@ export function RoomSettingsDialog({
 }) {
   const queryClient = useQueryClient();
   const me = useAuthStore((state) => state.user);
-  const [addUserId, setAddUserId] = useState("");
+  const [addUserId, setAddUserId] = useState(ADD_NONE);
   const { t } = useTranslation();
   const [addRole, setAddRole] = useState("member");
 
@@ -116,7 +126,7 @@ export function RoomSettingsDialog({
 
   useEffect(() => {
     if (!open) {
-      setAddUserId("");
+      setAddUserId(ADD_NONE);
       setAddRole("member");
     }
   }, [open]);
@@ -151,7 +161,7 @@ export function RoomSettingsDialog({
     {
       onSuccess: async () => {
         await refreshMembers();
-        setAddUserId("");
+        setAddUserId(ADD_NONE);
         toast.success(t("chat.memberAdded"));
       },
       onError: (error) => toast.error(error.message),
@@ -251,21 +261,28 @@ export function RoomSettingsDialog({
                       <span className="text-muted-2 text-xs">{member.role}</span>
                     ) : (
                       <>
-                        <select
+                        <Select
                           value={member.role}
-                          aria-label={t("common.roleOf", { name: member.username })}
-                          onChange={(event) =>
+                          onValueChange={(value) =>
                             memberAction.mutate({
                               userId: member.user_id,
                               action: "role",
-                              role: event.target.value,
+                              role: value,
                             })
                           }
-                          className={SELECT_CLASS}
                         >
-                          <option value="member">{t("chat.member")}</option>
-                          <option value="admin">{t("chat.adminRole")}</option>
-                        </select>
+                          <SelectTrigger
+                            size="sm"
+                            aria-label={t("common.roleOf", { name: member.username })}
+                            className={SELECT_CLASS}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="member">{t("chat.member")}</SelectItem>
+                            <SelectItem value="admin">{t("chat.adminRole")}</SelectItem>
+                          </SelectContent>
+                        </Select>
                         <button
                           type="button"
                           aria-label={t("common.delete")}
@@ -288,32 +305,39 @@ export function RoomSettingsDialog({
 
         {!isDm ? (
           <div className="flex items-center gap-2">
-            <select
-              value={addUserId}
-              onChange={(event) => setAddUserId(event.target.value)}
-              className={`${SELECT_CLASS} min-w-0 flex-1`}
-              aria-label={t("chat.addMember")}
-            >
-              <option value="">{t("chat.addMember")}</option>
-              {candidates.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.username}
-                </option>
-              ))}
-            </select>
-            <select
-              value={addRole}
-              onChange={(event) => setAddRole(event.target.value)}
-              className={SELECT_CLASS}
-              aria-label={t("chat.memberRole")}
-            >
-              <option value="member">{t("chat.member")}</option>
-              <option value="admin">{t("chat.adminRole")}</option>
-            </select>
+            <Select value={addUserId} onValueChange={setAddUserId}>
+              <SelectTrigger
+                size="sm"
+                aria-label={t("chat.addMember")}
+                className={`${SELECT_CLASS} min-w-0 flex-1`}
+              >
+                <SelectValue placeholder={t("chat.addMember")} />
+              </SelectTrigger>
+              <SelectContent>
+                {candidates.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.username}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={addRole} onValueChange={setAddRole}>
+              <SelectTrigger
+                size="sm"
+                aria-label={t("chat.memberRole")}
+                className={`${SELECT_CLASS} w-[110px] flex-none`}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="member">{t("chat.member")}</SelectItem>
+                <SelectItem value="admin">{t("chat.adminRole")}</SelectItem>
+              </SelectContent>
+            </Select>
             <Button
               size="sm"
               onClick={() => addMutation.mutate({ userId: addUserId, role: addRole })}
-              disabled={!addUserId || addMutation.isPending}
+              disabled={addUserId === ADD_NONE || addMutation.isPending}
             >
               {t("chat.join")}
             </Button>

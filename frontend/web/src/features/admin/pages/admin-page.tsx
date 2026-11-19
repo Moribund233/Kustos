@@ -20,6 +20,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CapabilitiesPanel } from "@/features/admin/components/capabilities-panel";
 import { CreateUserDialog, UserRowActions } from "@/features/admin/components/user-admin";
@@ -65,6 +72,9 @@ const TAG_TONE: Record<Tone, string> = {
 };
 
 /** 日志级别选项（values 与后端 logs/content 的 level 参数一致）。 */
+/** Radix Select 的 value 不允许空串：日志级别「全部」用哨兵顶上。 */
+const LEVEL_ALL = "__all__";
+
 const LOG_LEVELS = [
   { value: "", label: i18n.t("admin.levelAll") },
   { value: "debug", label: "debug" },
@@ -1119,32 +1129,44 @@ function AdminConsole() {
                 <h3 className="text-bone text-sm font-semibold">{t("admin.logsTitle")}</h3>
                 <span className="text-faint font-mono text-2xs">logs/{activeLogName}</span>
                 <div className="ml-auto flex items-center gap-2">
-                  <select
-                    value={activeLogName}
-                    onChange={(event) => setLogName(event.target.value)}
-                    aria-label={t("admin.logFileAria")}
-                    className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 rounded-md border px-1.5 font-mono text-xs"
+                  <Select value={activeLogName} onValueChange={setLogName}>
+                    <SelectTrigger
+                      size="sm"
+                      aria-label={t("admin.logFileAria")}
+                      className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto max-w-[220px] gap-1 border px-1.5 font-mono text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {logFiles.length === 0 ? <SelectItem value="app">app</SelectItem> : null}
+                      {logFiles.map((file) => (
+                        <SelectItem key={file.name} value={file.name} className="font-mono text-xs">
+                          {file.name}
+                          {file.sizeFormatted ? ` · ${file.sizeFormatted}` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    // Radix Select 不接受空串 value：「全部级别」用哨兵顶上，判回空串
+                    value={logLevel || LEVEL_ALL}
+                    onValueChange={(value) => setLogLevel(value === LEVEL_ALL ? "" : value)}
                   >
-                    {logFiles.length === 0 ? <option value="app">app</option> : null}
-                    {logFiles.map((file) => (
-                      <option key={file.name} value={file.name}>
-                        {file.name}
-                        {file.sizeFormatted ? ` · ${file.sizeFormatted}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={logLevel}
-                    onChange={(event) => setLogLevel(event.target.value)}
-                    aria-label={t("admin.logLevelAria")}
-                    className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 rounded-md border px-1.5 text-xs"
-                  >
-                    {LOG_LEVELS.map((level) => (
-                      <option key={level.value} value={level.value}>
-                        {level.label}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      size="sm"
+                      aria-label={t("admin.logLevelAria")}
+                      className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto gap-1 border px-1.5 text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {LOG_LEVELS.map((level) => (
+                        <SelectItem key={level.value || LEVEL_ALL} value={level.value || LEVEL_ALL}>
+                          {level.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <Button variant="ghost" size="sm" type="button" onClick={() => void logContentQuery.refetch()}>
                     <RefreshCw className="size-4" aria-hidden="true" />
                     {t("admin.refresh")}

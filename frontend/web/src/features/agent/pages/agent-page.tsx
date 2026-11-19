@@ -393,11 +393,13 @@ export function AgentPage() {
 
   if (!repo) {
     return (
-      <div className="border-edge-2 bg-ink-900/60 mx-auto grid h-[calc(100vh_-_190px)] min-h-[640px] w-full max-w-[1560px] place-items-center rounded-[14px] border">
-        <div className="text-muted-2 flex flex-col items-center gap-2.5 text-center">
-          <Bot className="text-faint size-7" aria-hidden="true" />
-          <strong className="text-bone-2 text-sm font-medium">{t("agent.noRepo")}</strong>
-          <span className="max-w-[34ch] text-xs">{t("agent.noRepoHint")}</span>
+      <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1560px] flex-col px-[34px] pt-[30px] pb-6">
+        <div className="border-edge-2 bg-ink-900/60 grid min-h-[600px] flex-1 place-items-center rounded-[14px] border">
+          <div className="text-muted-2 flex flex-col items-center gap-2.5 text-center">
+            <Bot className="text-faint size-7" aria-hidden="true" />
+            <strong className="text-bone-2 text-sm font-medium">{t("agent.noRepo")}</strong>
+            <span className="max-w-[34ch] text-xs">{t("agent.noRepoHint")}</span>
+          </div>
         </div>
       </div>
     );
@@ -427,24 +429,28 @@ export function AgentPage() {
   }
 
   return (
-    <div className="border-edge-2 bg-ink-900/60 mx-auto grid h-[calc(100vh_-_190px)] min-h-[640px] w-full max-w-[1560px] grid-cols-[252px_minmax(0,1fr)] overflow-hidden rounded-[14px] border">
+    <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1560px] flex-col px-[34px] pt-[30px] pb-6">
+      {/* 页头：与 Code / PR 等仓库页同款版式，排在框体外 */}
+      <header className="border-edge-1 flex flex-none items-end justify-between gap-7 border-b pb-5">
+        <div className="min-w-0">
+          <p className="text-faint text-xs font-semibold tracking-[0.16em] uppercase">KUSTOS</p>
+          <h1 className="font-display text-bone mt-[7px] text-[clamp(1.75rem,2.5vw,2.3rem)] leading-none font-medium tracking-tight">
+            {t("agent.title")}
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => setComposing(true)}
+          className="bg-amber border-amber hover:bg-amber-2 hover:border-amber-2 inline-flex h-[27px] flex-none items-center gap-[5px] rounded-md border px-2.5 text-xs font-semibold text-ink-950 transition-colors"
+        >
+          <Plus className="size-[13px]" aria-hidden="true" />
+          {t("agent.newRun")}
+        </button>
+      </header>
+
+      <div className="border-edge-2 bg-ink-900/60 mt-5 grid min-h-[600px] flex-1 grid-cols-[252px_minmax(0,1fr)] overflow-hidden rounded-[14px] border">
       {/* 左栏：运行列表 */}
       <aside className="border-edge-2 bg-ink-850/40 flex min-w-0 flex-col overflow-hidden border-r" aria-label={t("agent.runListAria")}>
-        <div className="border-edge-2 flex flex-none items-end justify-between gap-2.5 border-b px-3.5 pt-4 pb-3">
-          <div className="min-w-0">
-            <p className="text-faint text-2xs font-semibold tracking-[0.16em] uppercase">KUSTOS</p>
-            <h1 className="font-display text-bone mt-[5px] text-[1.6rem] leading-none">{t("agent.title")}</h1>
-          </div>
-          <button
-            type="button"
-            onClick={() => setComposing(true)}
-            className="bg-amber border-amber hover:bg-amber-2 hover:border-amber-2 inline-flex h-[27px] flex-none items-center gap-[5px] rounded-md border px-2.5 text-xs font-semibold text-ink-950 transition-colors"
-          >
-            <Plus className="size-[13px]" aria-hidden="true" />
-            {t("agent.newRun")}
-          </button>
-        </div>
-
         <div className="border-edge-1 flex flex-none gap-1.5 border-b px-2.5 py-2.5" role="group" aria-label={t("agent.statusFilterAria")}>
           <Chip active={filter === "active"} onClick={() => setFilter("active")}>
             {t("agent.running")}
@@ -523,6 +529,7 @@ export function AgentPage() {
           <span className="max-w-[34ch] text-xs">{t("agent.noSelectionHint")}</span>
         </div>
       )}
+      </div>
     </div>
   );
 }
