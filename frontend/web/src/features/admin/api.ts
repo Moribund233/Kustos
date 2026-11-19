@@ -564,3 +564,75 @@ export async function saveSearchConfig(payload: {
   );
   return body as unknown as AgentSaveResult;
 }
+
+/* ------------------------------------------------------------------ */
+/* Redis 运维（/api/app/redis/*）                                       */
+/* ------------------------------------------------------------------ */
+
+export interface RedisStatusView {
+  configured?: boolean;
+  reachable?: boolean;
+  latency_ms?: number | null;
+  server?: { version?: string; mode?: string; os?: string; uptime_seconds?: number };
+  memory?: {
+    used?: number;
+    used_peak?: number;
+    rss?: number;
+    maxmemory?: number;
+    maxmemory_policy?: string;
+    fragmentation_ratio?: number;
+  };
+  clients?: { connected?: number; blocked?: number };
+  stats?: {
+    ops_per_sec?: number;
+    keyspace_hits?: number;
+    keyspace_misses?: number;
+    hit_rate?: number | null;
+    expired_keys?: number;
+    evicted_keys?: number;
+  };
+  workers?: {
+    expected?: number;
+    alive?: number;
+    items?: { worker_id: string; pid?: number; alive?: boolean; bus_running?: boolean }[];
+  };
+  pubsub?: {
+    pattern_subscriptions?: number | null;
+    expected_workers?: number;
+    bus_running_workers?: number | null;
+    mismatch?: boolean;
+    channels?: string[];
+  };
+  keyspace?: {
+    namespace: string;
+    domain: string;
+    use: string;
+    ttl: string;
+    policy: string;
+    keys: number;
+  }[];
+  degradation?: { degraded?: boolean; components?: string[] };
+}
+
+export async function fetchRedisStatus(): Promise<RedisStatusView> {
+  const body = unwrap(await api.GET("/api/app/redis/status"));
+  return body as unknown as RedisStatusView;
+}
+
+/** 连接配置只读视图：URL 已由后端脱敏，``editable`` 恒为 false。 */
+export interface RedisConfigView {
+  settings?: {
+    url?: string;
+    namespace?: string;
+    pubsub_prefix?: string;
+    reconnect_cooldown?: number;
+  };
+  runtime?: { maxmemory?: number; maxmemory_policy?: string };
+  editable?: boolean;
+  source?: string;
+}
+
+export async function fetchRedisConfig(): Promise<RedisConfigView> {
+  const body = unwrap(await api.GET("/api/app/redis/config"));
+  return body as unknown as RedisConfigView;
+}

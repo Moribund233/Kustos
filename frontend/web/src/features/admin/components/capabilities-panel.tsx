@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { TFunction } from "i18next";
 import { toast } from "sonner";
 
-import { Lamp } from "@/components/kit/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import { unwrap } from "@/features/admin/api";
+import { RedisPanel } from "@/features/admin/components/redis-panel";
 
 /**
  * 能力面：Agent 密钥/用量、搜索索引、Redis、指标时序与日志清理。
@@ -33,14 +33,6 @@ interface UsageSummary {
 interface IndexOverview {
   totals?: { repos?: number; in_sync?: number; behind?: number; chunks?: number; refs?: number };
   semantic_enabled?: boolean;
-}
-
-interface RedisStatus {
-  reachable?: boolean;
-  latency_ms?: number;
-  server?: { version?: string; uptime_seconds?: number };
-  memory?: { used?: number };
-  keyspace?: { total?: number };
 }
 
 interface MetricsPoint {
@@ -100,12 +92,6 @@ export function CapabilitiesPanel() {
     queryKey: ["admin", "search-index-overview"],
     queryFn: async () =>
       unwrap(await api.GET("/api/app/search/index-overview")) as unknown as IndexOverview,
-  });
-
-  const redisQuery = useApiQuery<RedisStatus>({
-    queryKey: ["admin", "redis-status"],
-    queryFn: async () =>
-      unwrap(await api.GET("/api/app/redis/status")) as unknown as RedisStatus,
   });
 
   const metricsQuery = useApiQuery<MetricsResponse>({
@@ -196,26 +182,8 @@ export function CapabilitiesPanel() {
         )}
       </section>
 
-      <section className="border-edge-1 bg-ink-850/40 rounded-[10px] border p-4">
-        <h3 className="text-bone text-sm font-semibold">{t("admin.capRedis")}</h3>
-        {errorText(redisQuery.error, t) ? (
-          <p className="text-muted-2 mt-2 text-xs">{errorText(redisQuery.error, t)}</p>
-        ) : redisQuery.isPending ? (
-          <div aria-hidden="true" className="mt-2 flex items-center gap-2">
-            <Skeleton className="size-1.5 flex-none rounded-full" />
-            <Skeleton className="h-2.5 w-20" />
-            <Skeleton className="h-[18px] w-14 rounded-full" />
-          </div>
-        ) : (
-          <div className="mt-2 flex items-center gap-2 text-xs text-muted-2">
-            <Lamp tone={redisQuery.data?.reachable ? "good" : "bad"} />
-            <span>{redisQuery.data ? (redisQuery.data.reachable ? t("admin.reachable") : t("admin.unreachable")) : "—"}</span>
-            <span className="border-edge-1 text-muted rounded-full border px-2 py-0.5 font-mono text-2xs">
-              {redisQuery.data?.latency_ms ?? "—"} ms
-            </span>
-            <span className="font-mono">{redisQuery.data?.server?.version ?? ""}</span>
-          </div>
-        )}
+      <section className="lg:col-span-2">
+        <RedisPanel />
       </section>
 
       <section className="border-edge-1 bg-ink-850/40 rounded-[10px] border p-4">
