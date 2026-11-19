@@ -1,6 +1,6 @@
 import { Activity, Lock, RefreshCw, XCircle } from "lucide-react";
 import { Link, Navigate } from "react-router";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import i18n from "@/lib/i18n";
@@ -30,6 +30,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CapabilitiesPanel } from "@/features/admin/components/capabilities-panel";
 import { CreateUserDialog, UserRowActions } from "@/features/admin/components/user-admin";
+import { useLogStream } from "@/features/admin/use-log-stream";
 import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import {
@@ -76,6 +77,16 @@ const TAG_TONE: Record<Tone, string> = {
 /** 日志级别选项（values 与后端 logs/content 的 level 参数一致）。 */
 /** Radix Select 的 value 不允许空串：日志级别「全部」用哨兵顶上。 */
 const LEVEL_ALL = "__all__";
+
+/** 实时流里各级别的着色：ERROR/WARN 需要一眼跳出，INFO 保持安静。 */
+const LOG_LEVEL_TONE: Record<string, string> = {
+  ERROR: "text-rose",
+  CRITICAL: "text-rose",
+  WARNING: "text-amber-2",
+  WARN: "text-amber-2",
+  INFO: "text-sky",
+  DEBUG: "text-faint",
+};
 
 const LOG_LEVELS = [
   { value: "", label: i18n.t("admin.levelAll") },
@@ -231,6 +242,8 @@ function AdminConsole() {
   const [logLevel, setLogLevel] = useState("");
   const [errorsDays, setErrorsDays] = useState("7");
   const [errorsLimit, setErrorsLimit] = useState("10");
+  const [logTail, setLogTail] = useState(false);
+  const logStreamRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setCrumbs([{ label: t("nav.adminConsole") }, { label: t("admin.title") }]);
@@ -269,6 +282,25 @@ function AdminConsole() {
     queryKey: ["admin", "logs", "content", activeLogName, logLevel],
     queryFn: () => fetchLogContent({ logName: activeLogName, level: logLevel || null }),
   });
+  // 实时 tail：与历史视图互斥，开启时才建 WS 连接
+  const { lines: logTailLines, status: logTailStatus, clear: clearLogLines } = useLogStream(
+    logTail,
+    { levels: logLevel ? [logLevel.toUpperCase()] : ["INFO", "WARNING", "ERROR"] },
+  );
+
+    /**
+   * 实时日志跟随到底部。
+   *
+   * 只在用户已经贴底时跟随：向上翻查历史时不能把视口拽回底部，
+   * 否则没法读旧日志。
+   */
+  useEffect(() => {
+    if (!logTail) return;
+    const box = logStreamRef.current;
+    if (!box) return;
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+  }, [logTailLines, logTail]);
 
   /** 管理端点 403（非全局管理员，或来源不在网关白名单）→ 整页受限提示。 */
   const forbidden = [statusQuery, componentsQuery, monitoringQuery, usersQuery, configQuery, auditQuery, logInfoQuery].some(
@@ -1231,57 +1263,106 @@ function AdminConsole() {
               </p>
             </section>
 
-            {/* 日志视图（/api/app/logs/content） */}
+            {/* 日志视图：历史走 /api/app/logs/content，实时走 /ws/logs */}
             <section className="border-edge-1 bg-ink-850/40 mt-3.5 rounded-[10px] border shadow-[inset_0_1px_0_rgba(240,231,216,0.04)]">
               <div className="border-edge-1 flex flex-wrap items-center gap-3 border-b px-4 py-3">
                 <h3 className="text-bone text-sm font-semibold">{t("admin.logsTitle")}</h3>
-                <span className="text-faint font-mono text-2xs">logs/{activeLogName}</span>
+                <span className="text-faint font-mono text-2xs">
+                  {logTail ? "ws/logs" : `logs/${activeLogName}`}
+                </span>
                 <div className="ml-auto flex items-center gap-2">
-                  <Select value={activeLogName} onValueChange={setLogName}>
-                    <SelectTrigger
-                      size="sm"
-                      aria-label={t("admin.logFileAria")}
-                      className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto max-w-[220px] gap-1 border px-1.5 font-mono text-xs"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {logFiles.length === 0 ? <SelectItem value="app">app</SelectItem> : null}
-                      {logFiles.map((file) => (
-                        <SelectItem key={file.name} value={file.name} className="font-mono text-xs">
-                          {file.name}
-                          {file.sizeFormatted ? ` · ${file.sizeFormatted}` : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    // Radix Select 不接受空串 value：「全部级别」用哨兵顶上，判回空串
-                    value={logLevel || LEVEL_ALL}
-                    onValueChange={(value) => setLogLevel(value === LEVEL_ALL ? "" : value)}
-                  >
-                    <SelectTrigger
-                      size="sm"
-                      aria-label={t("admin.logLevelAria")}
-                      className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto gap-1 border px-1.5 text-xs"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {LOG_LEVELS.map((level) => (
-                        <SelectItem key={level.value || LEVEL_ALL} value={level.value || LEVEL_ALL}>
-                          {level.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button variant="ghost" size="sm" type="button" onClick={() => void logContentQuery.refetch()}>
-                    <RefreshCw className="size-4" aria-hidden="true" />
-                    {t("admin.refresh")}
-                  </Button>
+                  {logTail ? null : (
+                    <>
+                      <Select value={activeLogName} onValueChange={setLogName}>
+                        <SelectTrigger
+                          size="sm"
+                          aria-label={t("admin.logFileAria")}
+                          className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto max-w-[220px] gap-1 border px-1.5 font-mono text-xs"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {logFiles.length === 0 ? <SelectItem value="app">app</SelectItem> : null}
+                          {logFiles.map((file) => (
+                            <SelectItem key={file.name} value={file.name} className="font-mono text-xs">
+                              {file.name}
+                              {file.sizeFormatted ? ` · ${file.sizeFormatted}` : ""}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Select
+                        // Radix Select 不接受空串 value：「全部级别」用哨兵顶上，判回空串
+                        value={logLevel || LEVEL_ALL}
+                        onValueChange={(value) => setLogLevel(value === LEVEL_ALL ? "" : value)}
+                      >
+                        <SelectTrigger
+                          size="sm"
+                          aria-label={t("admin.logLevelAria")}
+                          className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto gap-1 border px-1.5 text-xs"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {LOG_LEVELS.map((level) => (
+                            <SelectItem key={level.value || LEVEL_ALL} value={level.value || LEVEL_ALL}>
+                              {level.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </>
+                  )}
+                  <label className="text-muted-2 flex cursor-pointer items-center gap-1.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={logTail}
+                      onChange={(event) => setLogTail(event.target.checked)}
+                      className="accent-amber size-3"
+                    />
+                    {t("admin.logTailToggle")}
+                  </label>
+                  {logTail ? (
+                    <Button variant="ghost" size="sm" type="button" onClick={clearLogLines}>
+                      {t("admin.logClear")}
+                    </Button>
+                  ) : (
+                    <Button variant="ghost" size="sm" type="button" onClick={() => void logContentQuery.refetch()}>
+                      <RefreshCw className="size-4" aria-hidden="true" />
+                      {t("admin.refresh")}
+                    </Button>
+                  )}
                 </div>
               </div>
-              {logContentQuery.error ? (
+              {logTail ? (
+                <div
+                  ref={logStreamRef}
+                  role="log"
+                  aria-live="polite"
+                  aria-label={t("admin.logStreamAria")}
+                  className="bg-ink-900/40 max-h-[320px] overflow-auto px-4 py-3 font-mono text-xs leading-relaxed"
+                >
+                  {logTailLines.length === 0 ? (
+                    <p className="text-muted-2">{t("admin.logWaiting")}</p>
+                  ) : (
+                    logTailLines.map((line, index) => (
+                      <div key={`${line.timestamp}-${index}`} className="flex gap-2 border-edge-1 border-b py-1 last:border-b-0">
+                        <span className="text-faint flex-none">{line.timestamp}</span>
+                        <span className={cn("w-[46px] flex-none font-semibold", LOG_LEVEL_TONE[line.level] ?? "text-muted-2")}>
+                          {line.level}
+                        </span>
+                        <span className="text-muted-2 w-[110px] flex-none truncate" title={line.logger}>
+                          {line.logger}
+                        </span>
+                        {/* 单行折叠：审计日志是整段 JSON，展开会把可视区挤到只剩两条 */}
+                        <span className="text-muted min-w-0 flex-1 truncate" title={line.message}>
+                          {line.message}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : logContentQuery.error ? (
                 <div className="px-4 py-3">
                   <LoadError error={logContentQuery.error} onRetry={() => void logContentQuery.refetch()} />
                 </div>
@@ -1290,16 +1371,32 @@ function AdminConsole() {
                   {logContentQuery.data?.content || (logContentQuery.data && !logContentQuery.data.exists ? t("admin.noLogForDate") : t("common.loading"))}
                 </pre>
               )}
-              <p className="text-muted-2 border-edge-1 border-t px-4 py-2.5 text-xs leading-relaxed">
-                {logContentQuery.data
-                  ? t("admin.logTailInfo", {
-                    date: logContentQuery.data.date,
-                    lines: logContentQuery.data.lines,
-                    total: logContentQuery.data.totalLines,
-                  })
-                  : "GET /api/app/logs/content"}
-                {logContentQuery.data?.truncated ? t("admin.logTruncated") : ""}
-              </p>
+              <div className="border-edge-1 flex items-center gap-2 border-t px-4 py-2.5">
+                {logTail ? (
+                  <>
+                    <Lamp tone={logTailStatus === "live" ? "good" : logTailStatus === "error" ? "bad" : "neutral"} live={logTailStatus === "live"} />
+                    <span className="text-muted-2 text-xs">
+                      {logTailStatus === "live"
+                        ? t("admin.logStreamLive", { count: logTailLines.length })
+                        : logTailStatus === "connecting"
+                          ? t("admin.logStreamConnecting")
+                          : t("admin.logStreamClosed")}
+                    </span>
+                    <span className="text-faint ml-auto font-mono text-2xs">/ws/logs</span>
+                  </>
+                ) : (
+                  <span className="text-muted-2 text-xs">
+                    {logContentQuery.data
+                      ? t("admin.logTailInfo", {
+                        date: logContentQuery.data.date,
+                        lines: logContentQuery.data.lines,
+                        total: logContentQuery.data.totalLines,
+                      })
+                      : "GET /api/app/logs/content"}
+                    {logContentQuery.data?.truncated ? t("admin.logTruncated") : ""}
+                  </span>
+                )}
+              </div>
             </section>
           </TabsContent>
         </Tabs>
