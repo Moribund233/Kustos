@@ -30,6 +30,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CapabilitiesPanel } from "@/features/admin/components/capabilities-panel";
 import { AgentConfigPanel } from "@/features/admin/components/agent-config-panel";
+import { SearchConfigPanel } from "@/features/admin/components/search-config-panel";
 import { CreateUserDialog, UserRowActions } from "@/features/admin/components/user-admin";
 import { useLogStream } from "@/features/admin/use-log-stream";
 import { api } from "@/lib/api/client";
@@ -1132,7 +1133,10 @@ function AdminConsole() {
 
           {/* ---------------------------------------------- Agent 配置 */}
           <TabsContent value="agent">
-            <AgentConfigPanel />
+            <div className="flex flex-col gap-3.5">
+              <AgentConfigPanel />
+              <SearchConfigPanel />
+            </div>
           </TabsContent>
 
           <TabsContent value="audit">

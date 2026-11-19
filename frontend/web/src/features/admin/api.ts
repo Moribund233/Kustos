@@ -520,3 +520,47 @@ export async function probeAgentConnection(payload: {
   );
   return body as unknown as AgentProbeResult;
 }
+
+/* ------------------------------------------------------------------ */
+/* 搜索 / embedding 配置（/api/app/search/*）                            */
+/* ------------------------------------------------------------------ */
+
+export interface SearchConfigMeta {
+  editable_keys: string[];
+  hot_keys: string[];
+  restart_keys: string[];
+  source: Record<string, string>;
+  version: number;
+  writable: boolean;
+  key_state: AgentKeyState;
+}
+
+export interface SearchConfigView {
+  config: Record<string, unknown>;
+  meta: SearchConfigMeta;
+}
+
+export async function fetchSearchConfig(): Promise<SearchConfigView> {
+  const body = unwrap(await api.GET("/api/app/search/config"));
+  return body as unknown as SearchConfigView;
+}
+
+/** 与 Agent 保存同构：``{version, applied, env_overridden, key_state}``。 */
+export async function saveSearchConfig(payload: {
+  values: Record<string, unknown>;
+  version: number;
+  apiKey?: string;
+  clearApiKey?: boolean;
+}): Promise<AgentSaveResult> {
+  const body = unwrap(
+    await api.PUT("/api/app/search/config", {
+      body: {
+        values: payload.values,
+        version: payload.version,
+        embedding_api_key: payload.apiKey || null,
+        clear_embedding_api_key: payload.clearApiKey ?? false,
+      } as never,
+    }),
+  );
+  return body as unknown as AgentSaveResult;
+}
