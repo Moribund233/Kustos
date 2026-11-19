@@ -33,6 +33,33 @@
     background: rgba(242, 174, 91, 0.25);
   }
 
+  /* 细滚动条：与桌面端同源（desktop/web/src/styles/globals.css）。
+     缺这一段时全站滚动条走 Windows 原生样式 —— 17px 宽的浅灰槽，
+     把暗色界面切成明暗两块。`scrollbar-color` 的轨道用 transparent：
+     滚动区底下是氛围渐变，实色轨道会把那层光晕截断。 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(240, 231, 216, 0.14) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(240, 231, 216, 0.12);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: rgba(240, 231, 216, 0.22);
+  }
+
   /* 尊重系统的「减弱动态效果」设置：把动画与过渡压到接近零，
      但保留 0.01ms 而非 0，确保 transitionend 事件仍会触发，
      依赖它的逻辑（如 Radix 弹层收尾）不会挂住。 */
@@ -62,9 +89,8 @@
    focus-visible 的边框与 ring，叠一层全局 ring 就是用户看到的「多出来的
    一层边框」，所以表单控件不再参与下面的规则。
 
-   按钮、链接这类没有自带焦点样式的元素仍保留一圈 outline（鼠标点击不会
-   触发 :focus-visible，故点击后不会留下边框）：键盘 Tab 过去时依旧有
-   WCAG 2.4.7 要求的可见焦点。 */
+   按钮、链接这类没有自带焦点样式的元素仍保留一圈 outline：键盘 Tab 过去时
+   依旧有 WCAG 2.4.7 要求的可见焦点。 */
 :focus-visible {
   outline: none;
 }
@@ -77,4 +103,17 @@ summary:focus-visible,
 [role="menuitem"]:focus-visible {
   outline: 2px solid var(--color-amber);
   outline-offset: 2px;
+}
+
+/* 指针模态下不画环。
+   仅靠 `:focus-visible` 不够：Radix 弹层关闭时用 JS 把焦点还原到 trigger，
+   Chromium 会把这枚程序化焦点算成键盘来源，于是「鼠标点开菜单再关掉」也会
+   留下那圈琥珀边框（实测 pointerdown 之后 `button:focus-visible` 仍为 true，
+   侧栏底部账号行是最容易撞上的一处）。
+
+   `html[data-input]` 由 lib/input-modality.ts 按最近一次交互写入：pointerdown
+   标 pointer、keydown 标 keyboard。指针模态下压掉 outline，键盘模态走上面的
+   默认规则，Tab 导航的可见焦点不受影响。 */
+html[data-input="pointer"] :is(button, a, summary, [role="button"], [role="tab"], [role="menuitem"]):focus-visible {
+  outline: none;
 }
