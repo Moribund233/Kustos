@@ -120,8 +120,10 @@ export function CapabilitiesPanel() {
   const { t } = useTranslation();
   const cleanupMutation = useApiMutation<unknown, void>(
     async () => {
+      // keep_days 是后端 Query 参数（FastAPI 签名），不是请求体字段：
+      // 传进 body 会被静默忽略、清理按默认 30 天执行。
       const res = await api.POST("/api/app/logs/cleanup", {
-        body: { retention_days: Number(retention) } as never,
+        params: { query: { keep_days: Number(retention) } },
       });
       if (res.error) throw new Error(t("admin.cleanupFailed"));
       return res.data;
