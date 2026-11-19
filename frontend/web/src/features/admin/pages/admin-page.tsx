@@ -1,4 +1,4 @@
-import { Activity, Lock, RefreshCw, XCircle } from "lucide-react";
+import { Activity, Bug, Lock, RefreshCw, XCircle } from "lucide-react";
 import { Link, Navigate } from "react-router";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -529,6 +529,32 @@ function AdminConsole() {
     onError: (error) => toast.error(t("admin.grafanaUnavailable", { error: error.message })),
   });
 
+  /**
+   * 调试模式开关（`POST /api/app/debug`，仅管理员）。
+   *
+   * 状态取自 `GET /api/app/status` 的 `debug_mode`——那是各进程实际生效的值，
+   * 比本地乐观状态可靠（多进程下最多 5s 才收敛）。开关本身即时写库并让本
+   * 进程 reload，其余进程靠 TTL 轮询追上，所以成功后要 refetch 而非直接改
+   * 本地值。
+   */
+  const debugOn = status?.debug_mode === true;
+  const toggleDebug = useApiMutation(
+    async (enabled: boolean) => {
+      const body = unwrap(await api.POST("/api/app/debug", { body: { enabled } }));
+      // 后端用 200 + success=false 表达「写不进去」（如 env 钉死），
+      // 只判断 HTTP 状态会把这种失败当成功弹出去
+      if (!body.success) throw new AdminApiError(400, body.message || t("admin.debugToggleFailed"));
+      return body;
+    },
+    {
+      onSuccess: (body) => {
+        toast.success(body.message || t("admin.debugToggled"));
+        void queryClient.invalidateQueries({ queryKey: ["admin", "status"] });
+      },
+      onError: (error) => toast.error(error.message),
+    },
+  );
+
   // 管理员但来源被网关拦截：给中性提示，不暴露门禁细节
   if (forbidden) {
     return (
@@ -864,6 +890,30 @@ function AdminConsole() {
               ) : (
                 <SkeletonRows rows={3} leading="dot" meta={false} rowClassName="px-0 py-2.5" />
               )}
+            </section>
+
+            {/* 调试模式开关：/api/v1/debug/* 的前置条件 */}
+            <section className="border-edge-1 bg-ink-850/40 mt-3.5 rounded-[10px] border p-4 shadow-[inset_0_1px_0_rgba(240,231,216,0.04)]">
+              <SectionHead title={t("admin.debugModeTitle")} meta="POST /api/app/debug" className="mb-1" />
+              <DangerRow
+                title={debugOn ? t("admin.debugOnTitle") : t("admin.debugOffTitle")}
+                desc={t("admin.debugDesc")}
+                action={
+                  <Button
+                    variant={debugOn ? "outline" : "default"}
+                    size="sm"
+                    type="button"
+                    disabled={toggleDebug.isPending}
+                    onClick={() => toggleDebug.mutate(!debugOn)}
+                  >
+                    <Bug className="size-4" aria-hidden="true" />
+                    {debugOn ? t("admin.debugDisable") : t("admin.debugEnable")}
+                  </Button>
+                }
+              />
+              <p className="text-muted-2 mt-3 text-xs leading-relaxed">
+                {t("admin.debugRiskHint")}
+              </p>
             </section>
 
             {/* 危险操作区 */}
