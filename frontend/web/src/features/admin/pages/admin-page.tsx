@@ -285,7 +285,9 @@ function AdminConsole() {
   // 实时 tail：与历史视图互斥，开启时才建 WS 连接
   const { lines: logTailLines, status: logTailStatus, clear: clearLogLines } = useLogStream(
     logTail,
-    { levels: logLevel ? [logLevel.toUpperCase()] : ["INFO", "WARNING", "ERROR"] },
+    // 「全部级别」传空数组 = 不加过滤（与历史视图的 level="" 同义）。
+    // 硬编码 INFO/WARNING/ERROR 会把 DEBUG 挡在外面，两个视图的口径就不一致了。
+    { levels: logLevel ? [logLevel.toUpperCase()] : [] },
   );
 
   /**
@@ -1294,47 +1296,47 @@ function AdminConsole() {
                 </span>
                 <div className="ml-auto flex items-center gap-2">
                   {logTail ? null : (
-                    <>
-                      <Select value={activeLogName} onValueChange={setLogName}>
-                        <SelectTrigger
-                          size="sm"
-                          aria-label={t("admin.logFileAria")}
-                          className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto max-w-[220px] gap-1 border px-1.5 font-mono text-xs"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {logFiles.length === 0 ? <SelectItem value="app">app</SelectItem> : null}
-                          {logFiles.map((file) => (
-                            <SelectItem key={file.name} value={file.name} className="font-mono text-xs">
-                              {file.name}
-                              {file.sizeFormatted ? ` · ${file.sizeFormatted}` : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Select
-                        // Radix Select 不接受空串 value：「全部级别」用哨兵顶上，判回空串
-                        value={logLevel || LEVEL_ALL}
-                        onValueChange={(value) => setLogLevel(value === LEVEL_ALL ? "" : value)}
+                    <Select value={activeLogName} onValueChange={setLogName}>
+                      <SelectTrigger
+                        size="sm"
+                        aria-label={t("admin.logFileAria")}
+                        className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto max-w-[220px] gap-1 border px-1.5 font-mono text-xs"
                       >
-                        <SelectTrigger
-                          size="sm"
-                          aria-label={t("admin.logLevelAria")}
-                          className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto gap-1 border px-1.5 text-xs"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {LOG_LEVELS.map((level) => (
-                            <SelectItem key={level.value || LEVEL_ALL} value={level.value || LEVEL_ALL}>
-                              {level.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {logFiles.length === 0 ? <SelectItem value="app">app</SelectItem> : null}
+                        {logFiles.map((file) => (
+                          <SelectItem key={file.name} value={file.name} className="font-mono text-xs">
+                            {file.name}
+                            {file.sizeFormatted ? ` · ${file.sizeFormatted}` : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   )}
+                  {/* 级别对两种视图都生效：历史走 HTTP 的 level 参数，实时走 WS 的
+                      levels 过滤器，因此不能跟着日志文件选择器一起藏起来 */}
+                  <Select
+                    // Radix Select 不接受空串 value：「全部级别」用哨兵顶上，判回空串
+                    value={logLevel || LEVEL_ALL}
+                    onValueChange={(value) => setLogLevel(value === LEVEL_ALL ? "" : value)}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      aria-label={t("admin.logLevelAria")}
+                      className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto gap-1 border px-1.5 text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {LOG_LEVELS.map((level) => (
+                        <SelectItem key={level.value || LEVEL_ALL} value={level.value || LEVEL_ALL}>
+                          {level.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <label className="text-muted-2 flex cursor-pointer items-center gap-1.5 text-xs">
                     <input
                       type="checkbox"

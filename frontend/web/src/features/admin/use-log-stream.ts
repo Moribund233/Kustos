@@ -88,7 +88,11 @@ export function useLogStream(
     const { levels, keywords } = filterRef.current;
     send({
       type: "subscribe_logs",
-      filters: { levels, keywords: keywords?.length ? keywords : undefined },
+      filters: {
+        // 空数组不发送：后端把缺失/None 视为「不过滤」，传 [] 语义会含糊
+        levels: levels.length ? levels : undefined,
+        keywords: keywords?.length ? keywords : undefined,
+      },
       history_count: 200,
     });
   }, []);
