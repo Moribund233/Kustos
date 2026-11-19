@@ -288,6 +288,72 @@ export async function fetchAuditPage(page: number): Promise<AuditPageView> {
 }
 
 /* ------------------------------------------------------------------ */
+/* 最近错误（GET /api/v1/errors/recent）                                */
+/* ------------------------------------------------------------------ */
+
+/** 后端 ErrorLogEntry：audit.log 里 status_code >= 500 的 HTTP 条目。 */
+interface ApiRecentError {
+  id?: string;
+  timestamp?: string | null;
+  code?: number;
+  type?: string;
+  message?: string;
+  path?: string | null;
+  user_id?: string | null;
+}
+
+export interface RecentErrorView {
+  id: string;
+  at: string;
+  code: number;
+  message: string;
+  /** 完整原文（含 SQL 与参数），仅用于 hover 提示，不进表格。 */
+  detail: string;
+  path: string;
+  userId: string | null;
+}
+
+/**
+ * 错误摘要只留首行，并剥掉 SQLAlchemy 的方言前缀。
+ *
+ * ``audit.log`` 记的是 ``str(exc)``，典型形态：
+ * ``(sqlalchemy.dialects.postgresql.asyncpg.IntegrityError) <class
+ * 'asyncpg.exceptions.NotNullViolationError'>: null value in column ...``
+ * ——前两段是本层实现细节，真正有用的是冒号后的约束/异常说明。
+ */
+const DIALECT_PREFIX = /^\([^)]*sqlalchemy[^)]*\)\s*/i;
+const EXC_CLASS = /^<class '[^']*'>:\s*/i;
+
+function summarize(text: string): string {
+  const line = text.split("\n", 1)[0]?.trim() ?? "";
+  return line.replace(DIALECT_PREFIX, "").replace(EXC_CLASS, "") || "—";
+}
+
+export async function fetchRecentErrors(params: {
+  days: number;
+  limit: number;
+}): Promise<RecentErrorView[]> {
+  const body = unwrap(
+    await api.GET("/api/v1/errors/recent", {
+      params: { query: { days: params.days, limit: params.limit } },
+    }),
+  );
+  const items = (body ?? []) as ApiRecentError[];
+  return items.map((item, index) => {
+    const full = item.message ?? "";
+    return {
+      id: String(item.id ?? index),
+      at: formatClock(item.timestamp),
+      code: item.code ?? 500,
+      message: summarize(full),
+      detail: full || "—",
+      path: item.path ?? "—",
+      userId: item.user_id ?? null,
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* 日志（GET /api/app/logs、/api/app/logs/content）                    */
 /* ------------------------------------------------------------------ */
 

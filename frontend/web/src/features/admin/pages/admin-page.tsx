@@ -39,12 +39,14 @@ import {
   fetchConfigSections,
   fetchLogContent,
   fetchLogInfo,
+  fetchRecentErrors,
   fetchStatus,
   fetchUsers,
   unwrap,
   type AuditPageView,
   type LogContentView,
   type LogFileView,
+  type RecentErrorView,
   type StatusView,
 } from "@/features/admin/api";
 import type {
@@ -227,6 +229,8 @@ function AdminConsole() {
   const [auditPage, setAuditPage] = useState(1);
   const [logName, setLogName] = useState<string | null>(null);
   const [logLevel, setLogLevel] = useState("");
+  const [errorsDays, setErrorsDays] = useState("7");
+  const [errorsLimit, setErrorsLimit] = useState("10");
 
   useEffect(() => {
     setCrumbs([{ label: t("nav.adminConsole") }, { label: t("admin.title") }]);
@@ -252,6 +256,11 @@ function AdminConsole() {
   const auditQuery = useApiQuery<AuditPageView>({
     queryKey: ["admin", "audit", auditPage],
     queryFn: () => fetchAuditPage(auditPage),
+  });
+  const errorsQuery = useApiQuery<RecentErrorView[]>({
+    queryKey: ["admin", "errors", errorsDays, errorsLimit],
+    queryFn: () =>
+      fetchRecentErrors({ days: Number(errorsDays), limit: Number(errorsLimit) }),
   });
   const logInfoQuery = useApiQuery<LogFileView[]>({ queryKey: ["admin", "logs"], queryFn: fetchLogInfo });
   const logFiles = logInfoQuery.data ?? [];
@@ -1062,6 +1071,105 @@ function AdminConsole() {
           </TabsContent>
 
           <TabsContent value="audit">
+            {/* 失败请求（/api/v1/errors/recent）：只收 5xx，4xx 不进来 */}
+            <section className="border-edge-1 bg-ink-850/40 mb-3.5 rounded-[10px] border shadow-[inset_0_1px_0_rgba(240,231,216,0.04)]">
+              <div className="border-edge-1 flex flex-wrap items-center gap-3 border-b px-4 py-3">
+                <h3 className="text-bone text-sm font-semibold">{t("admin.errorsTitle")}</h3>
+                <span className="text-faint text-2xs">
+                  {t("admin.errorsMeta", {
+                    count: errorsQuery.data?.length ?? 0,
+                    days: errorsDays,
+                  })}
+                </span>
+                <Tag tone="bad">5xx</Tag>
+                <div className="ml-auto flex items-center gap-2">
+                  <Select value={errorsDays} onValueChange={setErrorsDays}>
+                    <SelectTrigger
+                      size="sm"
+                      aria-label={t("admin.errorsWindow")}
+                      className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto gap-1 border px-1.5 text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1">{t("admin.errorsDays1")}</SelectItem>
+                      <SelectItem value="7">{t("admin.errorsDays7")}</SelectItem>
+                      <SelectItem value="30">{t("admin.errorsDays30")}</SelectItem>
+                      <SelectItem value="90">{t("admin.errorsDays90")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select value={errorsLimit} onValueChange={setErrorsLimit}>
+                    <SelectTrigger
+                      size="sm"
+                      aria-label={t("admin.errorsLimit")}
+                      className="border-edge-2 bg-ink-900/60 text-bone-2 h-6 w-auto gap-1 border px-1.5 font-mono text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {["10", "20", "50", "100"].map((value) => (
+                        <SelectItem key={value} value={value} className="font-mono text-xs">
+                          {value}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    onClick={() => void errorsQuery.refetch()}
+                  >
+                    <RefreshCw className="size-4" aria-hidden="true" />
+                    {t("admin.refresh")}
+                  </Button>
+                </div>
+              </div>
+              {errorsQuery.error ? (
+                <div className="px-4 py-3">
+                  <LoadError error={errorsQuery.error} onRetry={() => void errorsQuery.refetch()} />
+                </div>
+              ) : errorsQuery.isPending ? (
+                <div className="px-4 py-1">
+                  <SkeletonRows rows={3} leading="dot" meta={false} rowClassName="px-0 py-2.5" />
+                </div>
+              ) : (errorsQuery.data?.length ?? 0) === 0 ? (
+                <p className="text-muted-2 px-4 py-3 text-xs">{t("admin.noRecentErrors")}</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[620px] border-collapse text-sm">
+                    <thead>
+                      <tr className="border-edge-2 border-b">
+                        <Th className="w-[86px]">{t("admin.colErrorTime")}</Th>
+                        <Th className="w-[60px]">{t("admin.colErrorCode")}</Th>
+                        <Th className="w-[38%]">{t("admin.colErrorPath")}</Th>
+                        <Th>{t("admin.colErrorMessage")}</Th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(errorsQuery.data ?? []).map((item) => (
+                        <tr key={item.id} className="border-edge-1 border-b last:border-b-0">
+                          <td className="text-muted-2 py-2 pr-3 font-mono text-2xs whitespace-nowrap">{item.at}</td>
+                          <td className="py-2 pr-3">
+                            <Tag tone={statusTone(item.code)}>{item.code}</Tag>
+                          </td>
+                          {/* 路径是 UUID 形式的 URL，用 break-all 让它在列内折行而不是被裁掉 */}
+                          <td className="text-muted-2 py-2 pr-3 font-mono text-2xs break-all">{item.path}</td>
+                          <td className="text-bone-2 py-2 pr-3 text-xs leading-relaxed">
+                            <span className="line-clamp-2 block break-words" title={item.detail}>
+                              {item.message}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="text-muted-2 border-edge-1 border-t px-4 py-2.5 text-xs leading-relaxed">
+                {t("admin.errorsHint")}
+              </p>
+            </section>
             <section className="border-edge-1 bg-ink-850/40 rounded-[10px] border shadow-[inset_0_1px_0_rgba(240,231,216,0.04)]">
               <div className="border-edge-1 flex flex-wrap items-center gap-3 border-b px-4 py-3">
                 <h3 className="text-bone text-sm font-semibold">{t("admin.audit")}</h3>
