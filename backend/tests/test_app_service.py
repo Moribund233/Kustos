@@ -324,6 +324,23 @@ def test_set_debug_mode_requires_admin():
     assert exc.value.error_code == "config_admin_required"
 
 
+def test_set_debug_mode_reports_env_pinned_instead_of_faking_success(monkeypatch):
+    """KUSTOS_APP_DEBUG 注入时如实失败，不谎报 success
+
+    源链 env > db，写进库会被压制：旧实现仍返回 success=True，
+    调用方以为开关生效、各进程却照旧跑在旧模式——静默失败比拒绝更糟。
+    """
+    from app.services.platform.config_service import ConfigService
+
+    monkeypatch.setenv("KUSTOS_APP_DEBUG", "false")
+
+    res = ConfigService().set_debug_mode(True, is_admin=True)
+
+    assert res["success"] is False
+    assert res["debug"] is None
+    assert "KUSTOS_APP_DEBUG" in res["message"]
+
+
 def test_get_process_info_reuses_psutil_instance(monkeypatch):
     """psutil.Process 必须复用实例，否则 cpu_percent(interval=None) 恒为 0"""
     import psutil

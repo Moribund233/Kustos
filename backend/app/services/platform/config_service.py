@@ -207,6 +207,11 @@ class ConfigService:
         写库成功后本进程立即 reload，其余进程经 ``ConfigManager`` 的版本检测
         （≤ ``VERSION_CHECK_INTERVAL`` 秒）收敛——**无需重启服务**。
 
+        **env 钉死时如实失败**：``KUSTOS_APP_DEBUG`` 一旦注入容器，配置源链
+        ``env > db`` 会让库里的值永远被压制——写入成功、读回仍是旧值。此时
+        必须报错并指明改哪里，否则调用方会以为开关生效了（各进程照旧跑在
+        旧模式下），这是比「操作被拒绝」更糟的静默失败。
+
         Args:
             enabled: 是否开启调试模式
             is_admin: 调用者是否为管理员（仅管理员可切换）
@@ -219,7 +224,19 @@ class ConfigService:
                 detail="该操作需要管理员权限", error_code="config_admin_required"
             )
 
-        from app.core.config_store import update_sections
+        from app.core.config_store import section_sources, update_sections
+
+        # env 钉死时先拒绝：写进去也会被源链压制，报成功等于骗调用方
+        if section_sources().get("app", {}).get("debug") == "env":
+            return {
+                "success": False,
+                "debug": None,
+                "restart_required": True,
+                "message": (
+                    "调试模式由环境变量 KUSTOS_APP_DEBUG 固定，后台无法切换；"
+                    "请修改部署环境变量并重建容器后重试"
+                ),
+            }
 
         try:
             update_sections({"app": {"debug": bool(enabled)}})
@@ -230,10 +247,24 @@ class ConfigService:
             }
 
         ConfigManager().reload()
+
+        # 回读校验：写库成功不等于生效，取实际加载到的值作为回执
+        applied = bool(get_core_config().app.debug)
+        if applied != bool(enabled):
+            return {
+                "success": False,
+                "debug": applied,
+                "restart_required": True,
+                "message": (
+                    f"配置已写入但当前生效值仍为 {applied}，"
+                    "可能被更高优先级的来源覆盖"
+                ),
+            }
+
         state = "开启" if enabled else "关闭"
         return {
             "success": True,
-            "debug": bool(enabled),
+            "debug": applied,
             "restart_required": False,
             "message": f"调试模式已{state}，各进程最迟 5 秒内生效",
         }
