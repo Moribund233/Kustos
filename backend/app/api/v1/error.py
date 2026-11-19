@@ -3,13 +3,18 @@
 
 提供统一的错误信息获取接口，支持根据配置输出不同详细程度的错误信息
 """
-from fastapi import APIRouter, Request, Depends
+from fastapi import APIRouter, Query, Request, Depends
 from fastapi.responses import JSONResponse
 from typing import Optional
 import uuid
 from pydantic import BaseModel
 
 from app.core.config import get_config
+from app.core.constants import (
+    AUDIT_DEFAULT_LOOKBACK_DAYS,
+    AUDIT_MAX_LOOKBACK_DAYS,
+    AUDIT_MAX_PAGE_SIZE,
+)
 from app.api.deps import get_current_user, get_current_admin_user
 from app.api.prefixes import get_route_prefix
 from app.models.user import User
@@ -148,7 +153,13 @@ def _as_uuid(value: object) -> Optional[uuid.UUID]:
 
 @router.get("/recent", response_model=list[ErrorLogEntry])
 async def get_recent_errors(
-    limit: int = 10,
+    limit: int = Query(10, ge=1, le=AUDIT_MAX_PAGE_SIZE, description="返回条目数上限"),
+    days: int = Query(
+        AUDIT_DEFAULT_LOOKBACK_DAYS,
+        ge=1,
+        le=AUDIT_MAX_LOOKBACK_DAYS,
+        description="向前回看的天数（含今天，1-90）",
+    ),
     current_user: User = Depends(get_current_admin_user)
 ):
     """
@@ -159,7 +170,8 @@ async def get_recent_errors(
     拒绝，不在本列表内。
 
     Args:
-        limit: 返回条目数量限制
+        limit: 返回条目数上限
+        days: 向前回看的天数（含今天）；窗口外的错误不返回
         current_user: 当前管理员用户
 
     Returns:
@@ -167,7 +179,7 @@ async def get_recent_errors(
     """
     from app.services.repository.audit_query_service import recent_errors
 
-    entries = await recent_errors(limit=limit)
+    entries = await recent_errors(limit=limit, days=days)
     return [
         ErrorLogEntry(
             id=str(entry.get("request_id") or f"{entry.get('timestamp')}-{index}"),

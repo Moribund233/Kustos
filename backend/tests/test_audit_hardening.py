@@ -891,3 +891,50 @@ class TestRecentErrors:
         assert test_client.get(
             "/api/v1/errors/recent", headers=auth_headers
         ).status_code == 403
+
+
+class TestRecentErrorsDaysWindow:
+    """``days`` 收窄回看窗口：窗口外的错误目录不参与扫描"""
+
+    async def test_old_directory_excluded_by_days(self, tmp_path, monkeypatch):
+        today = datetime.now()
+        old_day = (today - timedelta(days=10)).strftime("%Y-%m-%d")
+        _write_audit(tmp_path, old_day, [
+            _line({"path": "/old", "status_code": 500}, level="ERROR"),
+        ])
+        _write_audit(tmp_path, today.strftime("%Y-%m-%d"), [
+            _line({"path": "/fresh", "status_code": 500}, level="ERROR"),
+        ])
+        monkeypatch.setattr(audit_qs, "audit_source", lambda: (str(tmp_path), "audit"))
+
+        # 默认 7 天：10 天前的目录不在窗口内
+        assert [e["path"] for e in await recent_errors(limit=10)] == ["/fresh"]
+        # 放宽到 30 天即可见
+        assert [e["path"] for e in await recent_errors(limit=10, days=30)] == [
+            "/fresh",
+            "/old",
+        ]
+
+    @pytest.mark.parametrize("params", [{"days": 0}, {"days": 91}, {"limit": 0},
+                                        {"limit": 201}])
+    def test_out_of_range_rejected(self, test_client, admin_headers, params):
+        r = test_client.get("/api/v1/errors/recent", params=params,
+                            headers=admin_headers)
+        assert r.status_code == 422
+
+    def test_days_passed_through_to_service(
+        self, test_client, admin_headers, tmp_path, monkeypatch
+    ):
+        """端点把 days 原样交给 service，而不是写死默认值"""
+        today = datetime.now()
+        old_day = (today - timedelta(days=20)).strftime("%Y-%m-%d")
+        _write_audit(tmp_path, old_day, [
+            _line({"path": "/old", "status_code": 500}, level="ERROR"),
+        ])
+        monkeypatch.setattr(audit_qs, "audit_source", lambda: (str(tmp_path), "audit"))
+
+        r = test_client.get("/api/v1/errors/recent", params={"days": 30},
+                            headers=admin_headers)
+
+        assert r.status_code == 200
+        assert [e["path"] for e in r.json()] == ["/old"]
