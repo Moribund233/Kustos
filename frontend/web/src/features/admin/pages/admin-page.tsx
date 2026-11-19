@@ -1,6 +1,6 @@
 import { Activity, Lock, RefreshCw, XCircle } from "lucide-react";
 import { Link, Navigate } from "react-router";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import i18n from "@/lib/i18n";
@@ -288,16 +288,38 @@ function AdminConsole() {
     { levels: logLevel ? [logLevel.toUpperCase()] : ["INFO", "WARNING", "ERROR"] },
   );
 
-    /**
-   * 实时日志跟随到底部。
+  /**
+   * 实时日志的滚动策略。
    *
-   * 只在用户已经贴底时跟随：向上翻查历史时不能把视口拽回底部，
-   * 否则没法读旧日志。
+   * 首屏必须落在最新一条：历史帧是一次性 200 行灌进来的，此时 scrollTop
+   * 还是 0、内容已超出容器，按「贴底才跟随」判定会停在最旧的日志上——
+   * 实时视图一打开却看不到刚发生的事，等于没开。
+   *
+   * 因此「武装」状态下无条件跳底：开启实时、切换级别过滤器（会重拉历史）、
+   * 清空后都重新武装。等内容真正撑满、跳底完成一次之后才转回贴底跟随，
+   * 这样向上翻查旧日志时不会被拽回来。
    */
+  const stickToBottomRef = useRef(true);
+
   useEffect(() => {
+    // 重新武装：这些变化都会把窗口重置到「刚开始看最新」的状态
+    stickToBottomRef.current = true;
+  }, [logTail, logLevel, activeLogName]);
+
+  // useLayoutEffect 而非 useEffect：要在浏览器绘制前把 scrollTop 定好，
+  // 否则会先闪一帧最旧的内容再跳到最新
+  useLayoutEffect(() => {
     if (!logTail) return;
     const box = logStreamRef.current;
     if (!box) return;
+
+    if (stickToBottomRef.current) {
+      box.scrollTop = box.scrollHeight;
+      // 内容尚未撑满时无处可滚，保持武装等下一帧继续跳
+      if (box.scrollHeight > box.clientHeight) stickToBottomRef.current = false;
+      return;
+    }
+
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     if (nearBottom) box.scrollTop = box.scrollHeight;
   }, [logTailLines, logTail]);
