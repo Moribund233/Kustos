@@ -140,14 +140,29 @@ Token 由 `token_service` 签发：
 
 > 前缀均省略 `/api/v1`；`/api/app/*` 为管理面。端点数为路由装饰器静态计数，可能含多个 router。
 
+> 命名澄清：`/api/app/*` 的 `app` 指 **application management**（应用实例管理），
+> 与早期「app 运行端」那个客户端无关——后者是控制服务进程的桌面应用，compose 化
+> 部署后其运维语义已并入本管理面。现在的纯 C 端客户端是 `frontend/desktop`
+> （端点表见 `docs/prototype/desktop/`），结构上不接本管理面。
+
 ### 3.1 管理面
+
+**两档门禁**（`api/guards.py`，唯一裁决点 `_resolve_app_permission`）：
+
+| 档 | 依赖 | 语义 |
+| --- | --- | --- |
+| 管理面读 | `check_app_permission` | 管理员恒放行；`debug=true` 且来源为本机时放行 |
+| 管理面危险 | `check_app_danger_permission` | 同上——两档差别只在能做多危险的事，不在谁能进来 |
+
+来源判定：直连 peer 为回环或网关容器时才采信 `X-Real-IP`；`X-Forwarded-For` 可被
+客户端伪造首段，不采信。debug 放行时 `is_admin` 仍为 `False`（不冒充管理员身份）。
 
 | 控制器 | 前缀/范围 | 端点数 | 职责 | 守卫 |
 | --- | --- | --- | --- | --- |
 | `app_controller` | `/`、`/health`、`/api/app/*`、`/api/v1/stats/platform` | 22 | 配置、debug、状态、指标时序、关机/重启、日志、审计、编排组件、监控、Grafana SSO、Redis | `check_app_permission` / `check_app_danger_permission` / `get_current_admin_user` |
-| `agent_admin_controller` | `/api/app/agent/*` | 7 | Agent 启用/配置/凭据/用量/触发器管理 | admin/debug |
-| `search_admin_controller` | `/api/app/search/*` | 3 | 搜索状态、索引维护、embedding 凭据 | admin/debug |
-| `debug_controller` | `/api/v1/debug` | 3 | 仅 debug 模式可用 | debug |
+| `agent_admin_controller` | `/api/app/agent/*` | 7 | Agent 启用/配置/凭据/用量/触发器管理 | 管理面读 / 管理面危险 |
+| `search_admin_controller` | `/api/app/search/*` | 3 | 搜索状态、索引维护、embedding 凭据 | 管理面读 / 管理面危险 |
+| `debug_controller` | `/api/v1/debug` | 3 | 仅 debug 模式的**管理员**可用 | `require_admin` + `require_debug_mode` |
 
 ### 3.2 仓库域
 
