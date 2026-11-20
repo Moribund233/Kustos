@@ -3,6 +3,7 @@
 
 处理与用户相关的所有业务逻辑
 """
+import hashlib
 import os
 import shutil
 import logging
@@ -502,7 +503,11 @@ async def update_user_avatar(
         f.write(file_data)
 
     # 更新用户头像 URL
-    avatar_url = f"/api/v1/users/{user.id}/avatar"
+    #
+    # 文件名固定是 `{user_id}{ext}`，只改 URL 路径的话重传同一格式的头像
+    # 地址完全不变，浏览器会继续用缓存里的旧图。把文件内容指纹拼进查询串：
+    # 内容一变地址就变，缓存自然失效；内容没变则地址也不变，缓存仍可复用。
+    avatar_url = f"/api/v1/users/{user.id}/avatar?v={hashlib.sha256(file_data).hexdigest()[:12]}"
     user.avatar_url = avatar_url
     await db.flush()
     await db.refresh(user)

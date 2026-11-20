@@ -30,7 +30,40 @@ def test_upload_avatar_success(test_client, auth_headers):
     data = response.json()
     assert "avatar_url" in data
     assert data["avatar_url"].startswith("/api/v1/users/")
-    assert data["avatar_url"].endswith("/avatar")
+    assert "/avatar" in data["avatar_url"]
+
+
+def test_reupload_avatar_changes_url(test_client, auth_headers):
+    """重传不同内容后地址必须变，否则浏览器会一直显示旧图"""
+    first = test_client.post(
+        "/api/v1/users/me/avatar",
+        files={"file": ("avatar.png", io.BytesIO(b"fake-image-data"), "image/png")},
+        headers=auth_headers,
+    )
+    assert first.status_code == 200
+
+    second = test_client.post(
+        "/api/v1/users/me/avatar",
+        files={"file": ("avatar.png", io.BytesIO(b"other-image-data"), "image/png")},
+        headers=auth_headers,
+    )
+    assert second.status_code == 200
+    assert first.json()["avatar_url"] != second.json()["avatar_url"]
+
+
+def test_reupload_same_avatar_keeps_url(test_client, auth_headers):
+    """内容没变时地址也不该变，缓存仍可复用"""
+    payload = {"file": ("avatar.png", io.BytesIO(b"fake-image-data"), "image/png")}
+    first = test_client.post("/api/v1/users/me/avatar", files=payload, headers=auth_headers)
+    assert first.status_code == 200
+
+    second = test_client.post(
+        "/api/v1/users/me/avatar",
+        files={"file": ("avatar.png", io.BytesIO(b"fake-image-data"), "image/png")},
+        headers=auth_headers,
+    )
+    assert second.status_code == 200
+    assert first.json()["avatar_url"] == second.json()["avatar_url"]
 
 
 def test_upload_avatar_invalid_format(test_client, auth_headers):

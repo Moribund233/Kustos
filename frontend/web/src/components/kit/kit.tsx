@@ -198,6 +198,26 @@ const AVATAR_SIZE: Record<"sm" | "md" | "lg", string> = {
   lg: "size-9 text-sm",
 };
 
+/** 图片头像只要尺寸；文字字号对 img 无意义。 */
+const AVATAR_IMAGE_SIZE: Record<"sm" | "md" | "lg", string> = {
+  sm: "size-[23px]",
+  md: "size-7",
+  lg: "size-9",
+};
+
+/**
+ * 由显示名推导头像首字母。
+ *
+ * 多词取前两词首字母（`System Administrator` → `SA`），单词取前两位
+ * （`admin` → `AD`）；没有名字时给问号，避免头像块空着看不出来。
+ */
+function initialsOf(name: string | null | undefined): string {
+  const parts = (name ?? "").trim().split(/[\s._-]+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
+}
+
 interface ToneAvatarProps {
   /** 首字母缩写，如 LW。 */
   initials: string;
@@ -225,6 +245,47 @@ export function ToneAvatar({ initials, tone = "slate", size = "md", bot = false,
       {initials}
     </span>
   );
+}
+
+/**
+ * 用户头像：有上传图片就显示图片，否则回落到首字母实心块。
+ *
+ * 图片地址由后端给（`/api/v1/users/{id}/avatar?v=<内容指纹>`），前端原样用。
+ * 后端把内容指纹拼在查询串里，重传头像后地址必然变化、缓存自动失效——
+ * 文件名是固定的，不这样做浏览器会一直显示旧图。
+ */
+export function UserAvatar({
+  user,
+  size = "md",
+  tone = "amber",
+  className,
+}: {
+  /** 至少要有显示名（full_name/username）与可选的 avatar_url。 */
+  user?: {
+    full_name?: string | null;
+    username?: string | null;
+    avatar_url?: string | null;
+  } | null;
+  size?: "sm" | "md" | "lg";
+  tone?: AvatarTone;
+  className?: string;
+}) {
+  const label = user?.full_name || user?.username || "";
+  if (user?.avatar_url) {
+    return (
+      <img
+        src={user.avatar_url}
+        alt=""
+        aria-hidden="true"
+        className={cn(
+          "border-bone/15 inline-block shrink-0 rounded-full border object-cover",
+          AVATAR_IMAGE_SIZE[size],
+          className,
+        )}
+      />
+    );
+  }
+  return <ToneAvatar initials={initialsOf(label)} tone={tone} size={size} className={className} />;
 }
 
 /** 仓库字形块：首字母 + 彩底圆角方块。 */

@@ -19,6 +19,7 @@ export interface AuthUser {
   full_name: string | null;
   is_active: boolean;
   is_admin: boolean;
+  /** 后端给的头像地址，带内容指纹；重传后地址会变。 */
   avatar_url: string | null;
 }
 

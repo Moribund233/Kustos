@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { ToneAvatar } from "@/components/kit/kit";
+import { UserAvatar } from "@/components/kit/kit";
 import { SkeletonText } from "@/components/kit/skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -153,19 +153,7 @@ function AvatarSection() {
   return (
     <Section title={t("account.avatar")} hint={t("account.avatarHint")}>
       <div className="flex items-center gap-4">
-        {user?.avatar_url ? (
-          <img
-            src={user.avatar_url}
-            alt=""
-            className="border-edge-2 size-16 rounded-full border object-cover"
-          />
-        ) : (
-          <ToneAvatar
-            initials={(user?.full_name || user?.username || "?").slice(0, 2).toUpperCase()}
-            tone="amber"
-            size="lg"
-          />
-        )}
+        <UserAvatar user={user} size="lg" tone="amber" />
         <div className="flex min-w-0 flex-col items-start gap-2">
           <span className="text-faint truncate font-mono text-2xs">
             {user?.username ?? "—"}

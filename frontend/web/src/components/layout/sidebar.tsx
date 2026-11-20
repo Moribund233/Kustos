@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useNavigate } from "react-router";
 
-import { ToneAvatar } from "@/components/kit/kit";
+import { UserAvatar } from "@/components/kit/kit";
 import { BrandMark } from "@/components/brand/brand-mark";
 import { INSTANCE_SECTION, NAV_SECTIONS, type NavItem } from "@/components/layout/nav-sections";
 import { cn } from "@/lib/utils";
@@ -20,18 +20,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-
-/** 由用户名推导头像缩写（full_name 优先，取首字母）。 */
-function initialsOf(name: string | null | undefined, fallback: string): string {
-  const source = (name ?? "").trim();
-  if (!source) return fallback.slice(0, 2).toUpperCase();
-  return source
-    .split(/\s+/)
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-}
 
 function NavItemRow({ item, to }: { item: NavItem; to: string }) {
   const { t } = useTranslation();
@@ -232,7 +220,7 @@ export function Sidebar() {
               type="button"
               className="hover:bg-ink-750/50 flex w-full items-center gap-[9px] rounded-md px-[9px] py-[7px] text-left transition-colors"
             >
-              <ToneAvatar initials={initialsOf(user?.full_name, user?.username ?? "?")} tone="amber" size="sm" />
+              <UserAvatar user={user} tone="amber" size="sm" />
               <span className="min-w-0 flex-1">
                 <span className="text-bone-2 block truncate text-sm font-medium leading-tight">
                   {user?.full_name || user?.username || "—"}
