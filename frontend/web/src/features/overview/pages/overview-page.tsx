@@ -250,7 +250,7 @@ function panelDock(): DockTab[] {
       id: "watch",
       icon: Bot,
       label: i18n.t("overview.watchFeed"),
-      kicker: "meridian",
+      kicker: window.location.host,
       ariaLabel: i18n.t("overview.watchFeedAria"),
     },
     {
@@ -333,7 +333,7 @@ export function OverviewPage() {
     },
   });
 
-  // 账号面板显示真实用户名，而不是演示里的「Lin Wei」
+  // 账号面板显示会话里的真实用户名
   const dock = panelDock().map((tab) =>
     tab.id === "account" ? { ...tab, kicker: user?.username ?? t("overview.accountTab") } : tab,
   );

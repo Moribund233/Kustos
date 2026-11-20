@@ -22,6 +22,14 @@ export interface AuthUser {
   avatar_url: string | null;
 }
 
+/** 自助注册入参（对应后端 UserCreateRequest；is_admin 不可由注册设置）。 */
+export interface RegisterInput {
+  username: string;
+  email: string;
+  password: string;
+  full_name?: string;
+}
+
 /** boot = 启动恢复会话中；anon = 未登录；authed = 已登录。 */
 type AuthStatus = "boot" | "anon" | "authed";
 
@@ -31,6 +39,8 @@ interface AuthState {
   /** 登录中标志，供表单禁用按钮。 */
   pending: boolean;
   login: (username: string, password: string) => Promise<void>;
+  /** 自助注册（POST /api/v1/users）；成功后需再调 login 取得会话。 */
+  register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
   /** 启动时用 refresh token 恢复会话；无 refresh 或刷新失败转 anon。 */
   restore: () => Promise<void>;
@@ -69,6 +79,25 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       setAccessToken(payload.token);
       setRefreshToken(payload.refresh_token);
       set({ user: await fetchMe(), status: "authed" });
+    } finally {
+      set({ pending: false });
+    }
+  },
+
+  register: async (input) => {
+    set({ pending: true });
+    try {
+      const res = await api.POST("/api/v1/users", {
+        body: {
+          username: input.username,
+          email: input.email,
+          password: input.password,
+          full_name: input.full_name,
+          // 契约层把它标成必填（后端有默认值）；自助注册出来的账号应当可直接登录
+          is_active: true,
+        },
+      });
+      if (!res.data) throw toApiError(res.error, res.response.status, "register failed");
     } finally {
       set({ pending: false });
     }
