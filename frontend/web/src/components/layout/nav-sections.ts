@@ -5,8 +5,10 @@ export interface NavItem {
   /** i18n 键；侧栏文案随语言切换。 */
   labelKey: string;
   icon: typeof Home;
-  /** 路由路径。 */
+  /** 路由路径；仓库面条目填的是子页段，渲染时拼到当前仓库前缀后。 */
   to: string;
+  /** 是否属于仓库面：目标路径要带上当前仓库前缀。 */
+  repoScoped?: boolean;
   /** 右侧计数徽标。 */
   badge?: string;
   /** 徽标用琥珀色：等待本人处理的事项。 */
@@ -42,10 +44,16 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: "Repository",
     items: [
-      { id: "code", labelKey: "nav.code", icon: Code2, to: "/code" },
-      { id: "pull", labelKey: "nav.pullRequests", icon: GitPullRequest, to: "/pull-requests" },
-      { id: "issues", labelKey: "nav.issues", icon: MessageSquare, to: "/issues" },
-      { id: "chat", labelKey: "nav.chat", icon: MessagesSquare, to: "/chat" },
+      { id: "code", labelKey: "nav.code", icon: Code2, to: "/code", repoScoped: true },
+      {
+        id: "pull",
+        labelKey: "nav.pullRequests",
+        icon: GitPullRequest,
+        to: "/pull-requests",
+        repoScoped: true,
+      },
+      { id: "issues", labelKey: "nav.issues", icon: MessageSquare, to: "/issues", repoScoped: true },
+      { id: "chat", labelKey: "nav.chat", icon: MessagesSquare, to: "/chat", repoScoped: true },
     ],
   },
 ];

@@ -74,7 +74,7 @@ export function DangerSection({ repoId, repoName }: { repoId: string; repoName: 
         toast.success(t("settings.deleted"));
         await loadRepos();
         void queryClient.invalidateQueries({ queryKey: ["repositories"] });
-        navigate("/code", { replace: true });
+        navigate("/", { replace: true });
       },
       onError: (error) => toast.error(error.message),
     },

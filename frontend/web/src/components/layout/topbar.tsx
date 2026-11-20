@@ -7,9 +7,11 @@ import { toast } from "sonner";
 
 import { Lamp } from "@/components/kit/kit";
 import { SkeletonRows } from "@/components/kit/skeletons";
+import { RepoSwitcher } from "@/components/layout/repo-switcher";
 import { CreateRepositoryDialog } from "@/features/repository/components/create-repository-dialog";
 import { api } from "@/lib/api/client";
 import { formatRelative } from "@/lib/datetime/format";
+import { repoSegmentHref, useRepoBase } from "@/lib/repo-route";
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/stores/ui-store";
 import { useApiQuery } from "@/lib/api/hooks";
@@ -51,21 +53,23 @@ function useSearchShortcut() {
 }
 
 /**
- * 顶栏：侧栏折叠 + 面包屑 + 全局搜索 + Agent 状态 + 通知 / 新建。
+ * 顶栏：侧栏折叠 + 仓库切换器 + 全局搜索 + Agent 状态 + 通知 / 新建。
  * 账号与语言入口在侧栏底部（对齐原型）。
  *
- * 面包屑由当前页面写入 ui-store；搜索触发命令面板（状态也在 ui-store，
- * 与 Ctrl/⌘+K 共用一个开关）。通知来自站内信接口。
+ * 面包屑已移除：页面标题与 RepoTabs 足够定位，顶栏只留仓库上下文。
+ * 搜索触发命令面板（状态在 ui-store，与 Ctrl/⌘+K 共用一个开关）；
+ * 通知来自站内信接口。
  */
 export function Topbar() {
   const { t } = useTranslation();
-  const crumbs = useUiStore((state) => state.crumbs);
   const setPaletteOpen = useUiStore((state) => state.setPaletteOpen);
   const sidebarCollapsed = useUiStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const shortcut = useSearchShortcut();
   const queryClient = useQueryClient();
   const [createRepoOpen, setCreateRepoOpen] = useState(false);
+  // 新建 Issue / PR 落在当前仓库的同名子页；实例级页面上回落到最近仓库
+  const repoBase = useRepoBase();
 
   const { data: notifications, isPending: notificationsPending } = useApiQuery<NotificationItem[]>({
     queryKey: ["notifications"],
@@ -98,33 +102,8 @@ export function Topbar() {
         <PanelLeft className="size-[15px]" aria-hidden="true" />
       </button>
 
-      {/* 面包屑 */}
-      <nav aria-label="Breadcrumb" className="flex min-w-0 flex-[0_1_auto] items-center gap-[7px] overflow-hidden text-sm whitespace-nowrap">
-        {crumbs.map((crumb, index) => (
-          <span key={`${crumb.label}-${index}`} className="flex min-w-0 items-center gap-[7px]">
-            {index > 0 ? (
-              <span aria-hidden="true" className="text-faint font-mono text-2xs">
-                /
-              </span>
-            ) : null}
-            {crumb.to && index < crumbs.length - 1 ? (
-              <Link to={crumb.to} className="text-muted-2 hover:text-bone rounded-sm transition-colors">
-                {crumb.label}
-              </Link>
-            ) : (
-              <span
-                aria-current={index === crumbs.length - 1 ? "page" : undefined}
-                className={cn(
-                  "truncate",
-                  index === crumbs.length - 1 ? "text-bone-2 max-w-[220px]" : "text-muted-2",
-                )}
-              >
-                {crumb.label}
-              </span>
-            )}
-          </span>
-        ))}
-      </nav>
+      {/* 仓库切换器：常驻，折叠与否、停在哪个子页都能看到当前仓库 */}
+      <RepoSwitcher onCreateRepository={() => setCreateRepoOpen(true)} />
 
       {/* 全局搜索 */}
       <button
@@ -252,13 +231,13 @@ export function Topbar() {
               {t("nav.newRepository")}
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link to="/issues">
+              <Link to={repoSegmentHref(repoBase, "issues")}>
                 <Zap className="text-muted-2 size-[14px]" aria-hidden="true" />
                 {t("nav.newIssue")}
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link to="/pull-requests">
+              <Link to={repoSegmentHref(repoBase, "pull-requests")}>
                 <BookOpen className="text-muted-2 size-[14px]" aria-hidden="true" />
                 {t("nav.newPullRequest")}
               </Link>

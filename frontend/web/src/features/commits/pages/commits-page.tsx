@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { GitCompare } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -26,7 +26,6 @@ import { api } from "@/lib/api/client";
 import { useApiQuery } from "@/lib/api/hooks";
 import { formatRelative } from "@/lib/datetime/format";
 import { useRepoStore } from "@/stores/repo-store";
-import { useUiStore } from "@/stores/ui-store";
 
 interface CommitRow {
   sha: string;
@@ -61,11 +60,6 @@ export function CommitsPage() {
   const [branch, setBranch] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<CommitRow | null>(null);
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
-
-  useEffect(() => {
-    setCrumbs([{ label: repo?.name ?? "—" }, { label: t("nav.commits") }]);
-  }, [setCrumbs, repo?.name, t]);
 
   const repoId = repo?.id ?? "";
   const ref = branch ?? repo?.default_branch ?? "";

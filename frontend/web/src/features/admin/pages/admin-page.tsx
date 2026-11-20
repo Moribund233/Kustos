@@ -61,7 +61,6 @@ import type {
   ConfigSection,
 } from "@/features/admin/types";
 import { useAuthStore } from "@/stores/auth-store";
-import { useUiStore } from "@/stores/ui-store";
 import { cn } from "@/lib/utils";
 import type { components } from "@/api/schema";
 
@@ -235,7 +234,6 @@ export function AdminPage() {
 
 function AdminConsole() {
   const { t } = useTranslation();
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
   const queryClient = useQueryClient();
   const [danger, setDanger] = useState<"restart" | "shutdown" | "reset" | null>(null);
   const [cfgSection, setCfgSection] = useState("");
@@ -259,10 +257,6 @@ function AdminConsole() {
     limit: 20,
     source: "all",
   });
-
-  useEffect(() => {
-    setCrumbs([{ label: t("nav.adminConsole") }, { label: t("admin.title") }]);
-  }, [setCrumbs, t]);
 
   /* ---------------------------------------------- 取数 */
   const statusQuery = useApiQuery<StatusView>({ queryKey: ["admin", "status"], queryFn: fetchStatus });

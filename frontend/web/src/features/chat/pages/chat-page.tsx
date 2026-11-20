@@ -34,7 +34,6 @@ import { Markdown } from "@/lib/markdown/markdown";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 import { useRepoStore } from "@/stores/repo-store";
-import { useUiStore } from "@/stores/ui-store";
 
 /** 每页拉取的消息条数（后端默认页大，取近一页足够首屏）。 */
 const MESSAGE_PAGE_SIZE = 30;
@@ -80,7 +79,6 @@ function clockOf(iso: string | null): string {
  */
 export function ChatPage() {
   const { t } = useTranslation();
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const roomId = searchParams.get("room");
@@ -248,10 +246,6 @@ export function ChatPage() {
     setKeyword("");
     setSearch("");
   };
-
-  useEffect(() => {
-    setCrumbs(room ? [{ label: t("nav.chat") }, { label: `#${room.name}` }] : [{ label: t("nav.chat") }]);
-  }, [setCrumbs, t, room]);
 
   const botUsernames = useMemo(
     () => new Set((members ?? []).filter((member) => member.is_bot).map((member) => member.username)),

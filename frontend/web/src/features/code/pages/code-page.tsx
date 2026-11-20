@@ -65,7 +65,6 @@ import { useApiQuery } from "@/lib/api/hooks";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 import { useRepoStore } from "@/stores/repo-store";
-import { useUiStore } from "@/stores/ui-store";
 
 interface CodePageProps {
   /** 当前查看的文件路径；覆盖 searchParams 的 ?path=。 */
@@ -232,7 +231,6 @@ const QUIET_BTN =
  */
 export function CodePage({ path, content, diff }: CodePageProps) {
   const { t } = useTranslation();
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
   const repo = useRepoStore((state) => state.current);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -287,14 +285,6 @@ export function CodePage({ path, content, diff }: CodePageProps) {
       return next;
     });
   }, [selectedPath, setExpanded]);
-
-  useEffect(() => {
-    setCrumbs([
-      { label: t("nav.code"), to: "/code" },
-      ...(repo ? [{ label: repo.path }] : []),
-      ...(selectedPath ? [{ label: selectedPath }] : []),
-    ]);
-  }, [setCrumbs, t, repo, selectedPath]);
 
   // 切文件/分支/仓库即结束会话：Y.Doc 绑定的是单个文档，复用会把内容写错文件
   useEffect(() => {

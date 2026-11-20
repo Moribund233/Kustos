@@ -35,7 +35,6 @@ export function CreateRepositoryDialog({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const load = useRepoStore((state) => state.load);
-  const select = useRepoStore((state) => state.select);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -66,9 +65,8 @@ export function CreateRepositoryDialog({
       onSuccess: async (repo) => {
         toast.success(t("repository.created", { path: repo.path }));
         await load();
-        select(repo.id);
         onOpenChange(false);
-        navigate("/code");
+        navigate(`/${repo.path}/code`);
       },
       onError: (error) => toast.error(error.message),
     },

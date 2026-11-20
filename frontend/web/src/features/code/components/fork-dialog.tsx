@@ -14,6 +14,7 @@ import {
 import { SkeletonRows } from "@/components/kit/skeletons";
 import { Input } from "@/components/ui/input";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
 
 import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
@@ -56,8 +57,8 @@ export function ForkDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const loadRepos = useRepoStore((state) => state.load);
-  const select = useRepoStore((state) => state.select);
   const { t } = useTranslation();
   const [name, setName] = useState(`${repoName}-fork`);
 
@@ -101,8 +102,8 @@ export function ForkDialog({
       onSuccess: async (fork) => {
         toast.success(t("code.forkCreated", { path: fork.path }));
         await loadRepos();
-        select(fork.id);
         onOpenChange(false);
+        navigate(`/${fork.path}/code`);
       },
       onError: (error) => toast.error(error.message),
     },

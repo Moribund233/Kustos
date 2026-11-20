@@ -21,7 +21,6 @@ import { useTranslation } from "react-i18next";
 import { api } from "@/lib/api/client";
 import { useApiMutation } from "@/lib/api/hooks";
 import { useRepoStore } from "@/stores/repo-store";
-import { useUiStore } from "@/stores/ui-store";
 
 /**
  * 仓库设置页。
@@ -36,7 +35,6 @@ import { useUiStore } from "@/stores/ui-store";
  */
 export function RepositorySettingsPage() {
   const { t } = useTranslation();
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
   const repo = useRepoStore((state) => state.current);
   const loadRepos = useRepoStore((state) => state.load);
   const queryClient = useQueryClient();
@@ -51,8 +49,7 @@ export function RepositorySettingsPage() {
     setName(repo.name);
     setDescription(repo.description ?? "");
     setIsPublic(repo.is_public);
-    setCrumbs([{ label: repo.name }, { label: t("nav.settings") }]);
-  }, [repo, setCrumbs, t]);
+  }, [repo]);
 
   const saveMutation = useApiMutation<
     { id: string },
@@ -106,7 +103,7 @@ export function RepositorySettingsPage() {
             </p>
           </div>
           <Link
-            to="/code"
+            to={`/${repo.path}/code`}
             className="text-muted-2 hover:text-amber-2 mb-0.5 flex-none text-xs transition-colors"
           >
             {t("settings.backToCode")}

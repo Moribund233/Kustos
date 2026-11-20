@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -28,7 +28,6 @@ import i18n from "@/lib/i18n";
 import { Markdown } from "@/lib/markdown/markdown";
 import { cn } from "@/lib/utils";
 import { useRepoStore } from "@/stores/repo-store";
-import { useUiStore } from "@/stores/ui-store";
 
 /**
  * Agent 控制台（原型 agent.html）。
@@ -318,7 +317,6 @@ const POLL_MS = 5000;
 
 export function AgentPage() {
   const { t } = useTranslation();
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
   const repo = useRepoStore((state) => state.current);
   const [searchParams, setSearchParams] = useSearchParams();
   const jobId = searchParams.get("job");
@@ -345,10 +343,6 @@ export function AgentPage() {
     enabled: !!repo && !!jobId,
     refetchInterval: () => (jobQuery.data && isActiveStatus(jobQuery.data.status) ? POLL_MS : false),
   });
-
-  useEffect(() => {
-    setCrumbs([{ label: t("nav.agent") }, ...(jobId ? [{ label: `Run ${jobId.slice(0, 8)}` }] : [])]);
-  }, [setCrumbs, t, jobId]);
 
   /** 三个查询一起失效：列表分带、详情状态、工具轨迹同步刷新。 */
   function invalidate() {

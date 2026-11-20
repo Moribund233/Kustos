@@ -42,7 +42,6 @@ import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import { useAuthStore } from "@/stores/auth-store";
 import { useRepoStore } from "@/stores/repo-store";
 import i18n from "@/lib/i18n";
-import { useUiStore } from "@/stores/ui-store";
 import { cn } from "@/lib/utils";
 
 /** Radix Select 的 value 不允许空串：未指派用哨兵顶上，提交判回 null。 */
@@ -100,7 +99,6 @@ function PersonAvatar({ person, size = "sm" }: { person: Person | null; size?: "
  */
 export function IssuesPage() {
   const { t } = useTranslation();
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
   const repo = useRepoStore((state) => state.current);
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
@@ -119,10 +117,6 @@ export function IssuesPage() {
   const repoId = repo?.id ?? "";
   // 选中项由 ?issue=<编号> 驱动；无效或缺失时列表自愈回落到首条
   const selectedNumber = Number(searchParams.get("issue")) || null;
-
-  useEffect(() => {
-    setCrumbs([{ label: repo?.name ?? "—" }, { label: t("nav.issues") }]);
-  }, [setCrumbs, t, repo?.name]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(keyword.trim()), 300);

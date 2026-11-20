@@ -168,14 +168,22 @@ SVG（复制到 `public/brand/`），由 `components/brand/brand-mark.tsx` 统�
 
 已知缺口：
 
-- **扁平路由**：仓库级页面仍是 `/code`、`/issues` 这类扁平路径，`/:owner/:repo/*`
-  尚未落地，当前仓库由 `stores/repo-store.ts` 承担。
 - **命令面板**：只有页面与仓库两类条目，PR / Issue / Agent 运行的对象级检索还没有来源。
 - **消息编辑**：后端 `PATCH /rooms/{id}/messages/{msg_id}` 已就绪，前端还没有入口。
 
 ## 约定
 
-- **路由**：数据路由的子路由由 `<Outlet/>` 承载，`AppShell` 不接 `children`。
+- **路由**：实例级页面是单段路径（`/`、`/agent`、`/account`、`/admin`）；仓库级页面
+  是 `/:owner/:repo/<子页>`，子页有 `code`、`commits`、`issues`、`pull-requests`、
+  `actions`、`releases`、`chat`、`settings`。仓库身份写在地址里，由
+  `components/layout/repo-layout.tsx` 解析（先查已加载列表，再走
+  `GET /api/v1/repo/{owner}/{repo}` 别名），`stores/repo-store.ts` 的 `current`
+  只是这份 URL 的缓存。旧的扁平地址（`/code` 等）保留重定向，刷新与分享都按
+  仓库级地址走。
+- **仓库切换**：入口只在顶栏（`components/layout/repo-switcher.tsx`）——下拉列最近
+  访问的 5 个仓库，其余走「全部仓库」居中弹窗搜索；侧栏与折叠 dock 都不列仓库，
+  切换时停在当前子页。
+- **数据路由**：数据路由的子路由由 `<Outlet/>` 承载，`AppShell` 不接 `children`。
 - **编辑器**：用 CodeMirror 6 而不是 Monaco——后端 `services/collab` 已约定
   `yCollab(ydoc.getText("content"), provider.awareness)`，与 `y-codemirror.next` 对得上。
   共享文本名必须与网关一致（见 `src/lib/collab/client.ts`）。

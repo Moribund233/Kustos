@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
 
 import { cn } from "@/lib/utils";
+import { repoSegmentHref, useRepoBase, type RepoSegment } from "@/lib/repo-route";
 
 const TAB_BASE =
   "relative inline-flex h-[38px] items-center gap-[7px] px-[11px] text-sm font-medium transition-colors";
@@ -20,13 +21,14 @@ const TAB_BASE =
  */
 export function RepoTabs() {
   const { t } = useTranslation();
+  const base = useRepoBase();
 
-  const tabs = [
-    { id: "code", to: "/code", icon: Code2, label: t("nav.code") },
-    { id: "commits", to: "/commits", icon: History, label: t("nav.commits") },
-    { id: "actions", to: "/actions", icon: PlayCircle, label: t("nav.actions") },
-    { id: "releases", to: "/releases", icon: Package, label: t("nav.releases") },
-    { id: "settings", to: "/settings", icon: Settings, label: t("nav.settings") },
+  const tabs: { id: RepoSegment; icon: typeof Code2; label: string }[] = [
+    { id: "code", icon: Code2, label: t("nav.code") },
+    { id: "commits", icon: History, label: t("nav.commits") },
+    { id: "actions", icon: PlayCircle, label: t("nav.actions") },
+    { id: "releases", icon: Package, label: t("nav.releases") },
+    { id: "settings", icon: Settings, label: t("nav.settings") },
   ];
 
   return (
@@ -34,7 +36,7 @@ export function RepoTabs() {
       {tabs.map((tab) => (
         <NavLink
           key={tab.id}
-          to={tab.to}
+          to={repoSegmentHref(base, tab.id)}
           className={({ isActive }) =>
             cn(
               TAB_BASE,

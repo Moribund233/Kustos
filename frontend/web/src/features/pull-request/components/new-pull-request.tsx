@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 
 import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
+import { useRepoStore } from "@/stores/repo-store";
 
 /** GET /branches 的列表项（分支名 + 保护标志）。 */
 interface BranchRow {
@@ -81,6 +82,8 @@ export function NewPullRequestDialog({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  // 成功后跳 PR 详情：地址要带仓库前缀，列表页才知道自己在哪个仓库
+  const repoPath = useRepoStore((state) => state.current?.path ?? null);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -139,7 +142,7 @@ export function NewPullRequestDialog({
         toast.success(t("pullRequest.created", { number: prNumber }));
         void queryClient.invalidateQueries({ queryKey: ["pull-requests", repoId] });
         onOpenChange(false);
-        navigate(`/pull-requests?pr=${prNumber}`);
+        navigate(`${repoPath ? `/${repoPath}` : ""}/pull-requests?pr=${prNumber}`);
       },
       onError: (error) => toast.error(error.message),
     },

@@ -1,5 +1,5 @@
 import { Paperclip, Tag } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -27,7 +27,6 @@ import { relativeTime } from "@/features/issue/api";
 import { Markdown } from "@/lib/markdown/markdown";
 import { cn } from "@/lib/utils";
 import { useRepoStore } from "@/stores/repo-store";
-import { useUiStore } from "@/stores/ui-store";
 
 /**
  * Release 页。
@@ -145,7 +144,6 @@ function ReleaseRowsSkeleton() {
 
 export function ReleasesPage() {
   const { t } = useTranslation();
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
   const repo = useRepoStore((state) => state.current);
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
@@ -153,10 +151,6 @@ export function ReleasesPage() {
   const [createOpen, setCreateOpen] = useState(false);
 
   const repoId = repo?.id ?? "";
-
-  useEffect(() => {
-    setCrumbs([{ label: repo?.name ?? "—" }, { label: "Releases" }]);
-  }, [setCrumbs, repo?.name]);
 
   const listQuery = useApiQuery<ReleasePage>({
     queryKey: ["releases", repoId, page, includeDrafts],
@@ -256,7 +250,7 @@ export function ReleasesPage() {
             </span>
           </div>
           <nav className="mt-3 flex items-center gap-2 text-xs" aria-label={t("common.repoPageNav")}>
-            <Link to="/code" className="text-muted-2 hover:text-amber-2 transition-colors">
+            <Link to={`/${repo.path}/code`} className="text-muted-2 hover:text-amber-2 transition-colors">
               {repo.path}
             </Link>
             <span className="text-faint">/</span>

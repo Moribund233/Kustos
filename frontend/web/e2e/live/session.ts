@@ -78,35 +78,42 @@ export async function signInAs(
   await page.locator("#password").fill(account.password);
   await page.getByRole("button", { name: "使用邮箱密码登录" }).click();
 
-  // 登录成功后进入工作台；侧栏是外壳渲染完成的信号
-  await page.getByRole("navigation", { name: "仓库" }).waitFor({ timeout: 15_000 });
+  // 登录成功后进入工作台；顶栏仓库切换器是外壳渲染完成的信号
+  await page.getByRole("button", { name: "切换仓库" }).waitFor({ timeout: 15_000 });
   return { context, page };
 }
 
 /**
- * 在侧栏选中指定仓库。
+ * 切换仓库。
  *
- * 扁平路由下「当前仓库」来自 `repo-store`，默认取列表第一项；账号可见多个仓库时
- * 必须显式选中，否则用例会跑到别的仓库上。
+ * 仓库不在侧栏里选：顶栏切换器只列最近访问的几个，全部仓库在弹窗里搜。
+ * 这里走弹窗，保证目标仓库不在最近列表里也能选中。
  *
  * @param page 页面
  * @param repoName 仓库名
  */
 export async function selectRepo(page: Page, repoName: string): Promise<void> {
-  const group = page.getByRole("navigation", { name: "仓库" });
-  const row = group.getByRole("button", { name: new RegExp(`^${repoName}`) }).first();
-  await row.click();
-  await expect(row).toHaveClass(/bg-ink-750/);
+  const { repoPath } = loadState();
+  await page.getByRole("button", { name: "切换仓库" }).click();
+  await page.getByRole("menuitem", { name: "全部仓库" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByPlaceholder("搜索仓库…").fill(repoPath);
+  await dialog.getByRole("button", { name: new RegExp(repoPath) }).click();
+  await expect(page).toHaveURL(new RegExp(`/${repoPath}/`));
+  await expect(page.getByRole("button", { name: "切换仓库" })).toContainText(repoName);
 }
 
 /**
  * 打开代码页并等待文件内容就绪。
  *
+ * 地址带仓库前缀：刷新与分享链接都以 URL 里的 `/:owner/:repo` 为准。
+ *
  * @param page 页面
  * @param path 仓库内文件路径
  */
 export async function openFile(page: Page, path: string): Promise<void> {
-  await page.goto(`/code?path=${encodeURIComponent(path)}`);
+  const { repoPath } = loadState();
+  await page.goto(`/${repoPath}/code?path=${encodeURIComponent(path)}`);
   // 只读视图由 CodeMirror 渲染；元素出现即说明 blob 已从 Git 取回
   await page.locator(".cm-content").first().waitFor({ timeout: 15_000 });
 }
@@ -148,7 +155,8 @@ export async function typeInCollabEditor(page: Page, text: string): Promise<void
  * @param roomId 房间 ID
  */
 export async function openRoom(page: Page, roomId: string): Promise<void> {
-  await page.goto(`/chat?room=${roomId}`);
+  const { repoPath } = loadState();
+  await page.goto(`/${repoPath}/chat?room=${roomId}`);
   await expect(page.getByText("实时通道已连接")).toBeVisible();
 }
 

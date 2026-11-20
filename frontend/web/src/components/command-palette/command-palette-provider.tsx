@@ -7,6 +7,7 @@ import { INSTANCE_SECTION, NAV_SECTIONS } from "@/components/layout/nav-sections
 import { useAuthStore } from "@/stores/auth-store";
 import { api } from "@/lib/api/client";
 import { useApiQuery } from "@/lib/api/hooks";
+import { navItemHref, useRepoAddress, useRepoBase } from "@/lib/repo-route";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useRepoStore } from "@/stores/repo-store";
 import { useUiStore } from "@/stores/ui-store";
@@ -48,7 +49,10 @@ export function CommandPaletteProvider() {
   const setOpen = useUiStore((state) => state.setPaletteOpen);
   const togglePalette = useUiStore((state) => state.togglePalette);
   const repos = useRepoStore((state) => state.repos);
-  const selectRepo = useRepoStore((state) => state.select);
+  const repoBase = useRepoBase();
+  const address = useRepoAddress();
+  // 切换仓库时停在同一个子页，而不是一律跳代码页
+  const openSegment = address?.segment ?? "code";
   const isAdmin = useAuthStore((state) => state.user?.is_admin ?? false);
   const [query, setQuery] = useState("");
   const trimmed = query.trim();
@@ -107,7 +111,7 @@ export function CommandPaletteProvider() {
         id: item.id,
         label: t(item.labelKey),
         group: t("command.groupPages"),
-        onSelect: () => navigate(item.to),
+        onSelect: () => navigate(navItemHref(item, repoBase)),
       })),
     );
     const repoItems: CommandItem[] = (trimmed ? [] : repos).map((repo) => ({
@@ -115,11 +119,8 @@ export function CommandPaletteProvider() {
       label: repo.path,
       group: t("command.groupRepositories"),
       hint: repo.default_branch,
-      // 选中仓库再进代码页：两页共用 repo-store，切换即全局生效
-      onSelect: () => {
-        selectRepo(repo.id);
-        navigate("/code");
-      },
+      // 切仓库保持当前子页；仓库身份在地址里，无需先写 store
+      onSelect: () => navigate(`/${repo.path}/${openSegment}`),
     }));
     const instance: CommandItem[] = isAdmin
       ? INSTANCE_SECTION.items.map((item) => ({
@@ -140,12 +141,10 @@ export function CommandPaletteProvider() {
             group: t("command.groupCode"),
             hint: `${hit.file}:${hit.line}`,
             keywords: [repo.repository_path, hit.file],
-            onSelect: () => {
-              selectRepo(repo.repository_id);
+            onSelect: () =>
               navigate(
-                `/code?path=${encodeURIComponent(hit.file)}&line=${hit.line}`,
-              );
-            },
+                `/${repo.repository_path}/code?path=${encodeURIComponent(hit.file)}&line=${hit.line}`,
+              ),
           })),
         )
       : [];
@@ -157,36 +156,29 @@ export function CommandPaletteProvider() {
             label: repo.path,
             group: t("command.groupRepositories"),
             hint: repo.name,
-            onSelect: () => {
-              selectRepo(repo.repository_id);
-              navigate("/code");
-            },
+            onSelect: () => navigate(`/${repo.path}/${openSegment}`),
           })),
           ...(result?.issues ?? []).map((issue) => ({
             id: `search-issue-${issue.repository_id}-${issue.issue_number}`,
             label: issue.title,
             group: t("command.groupIssues"),
             hint: `${issue.repository_path}#${issue.issue_number}`,
-            onSelect: () => {
-              selectRepo(issue.repository_id);
-              navigate(`/issues?issue=${issue.issue_number}`);
-            },
+            onSelect: () =>
+              navigate(`/${issue.repository_path}/issues?issue=${issue.issue_number}`),
           })),
           ...(result?.pull_requests ?? []).map((pr) => ({
             id: `search-pr-${pr.repository_id}-${pr.pr_number}`,
             label: pr.title,
             group: t("command.groupPullRequests"),
             hint: `${pr.repository_path}#${pr.pr_number}`,
-            onSelect: () => {
-              selectRepo(pr.repository_id);
-              navigate(`/pull-requests?pr=${pr.pr_number}`);
-            },
+            onSelect: () =>
+              navigate(`/${pr.repository_path}/pull-requests?pr=${pr.pr_number}`),
           })),
         ]
       : [];
 
     return [...pages, ...instance, ...repoItems, ...searchItems];
-  }, [navigate, t, repos, selectRepo, isAdmin, trimmed, searchQuery.data, codeQuery.data]);
+  }, [navigate, t, repos, repoBase, openSegment, isAdmin, trimmed, searchQuery.data, codeQuery.data]);
 
   // 首次出结果前显示占位；代码检索比实体检索更慢，单独等它会一直空着，故只看实体检索
   const loading = trimmed.length > 0 && searchQuery.isPending;

@@ -1,5 +1,5 @@
 import { BookOpen, Bot, CircleDot, Eye, GitCommitHorizontal, GitFork, Star, Users, UserRound } from "lucide-react";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 
@@ -21,9 +21,9 @@ import { api } from "@/lib/api/client";
 import { formatRelative } from "@/lib/datetime/format";
 import { useApiQuery } from "@/lib/api/hooks";
 import i18n from "@/lib/i18n";
+import { repoSegmentHref, useRepoBase } from "@/lib/repo-route";
 import { useAuthStore } from "@/stores/auth-store";
 import { useRepoStore } from "@/stores/repo-store";
-import { useUiStore } from "@/stores/ui-store";
 
 /** 问候语按时段切换。 */
 function greeting(): string {
@@ -313,15 +313,11 @@ function OverviewSkeleton() {
 export function OverviewPage() {
   const { t } = useTranslation();
   const now = useNow();
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
   const user = useAuthStore((state) => state.user);
   const repos = useRepoStore((state) => state.repos);
-  const selectRepo = useRepoStore((state) => state.select);
+  // PR 队列入口落在最近仓库的 Pull Request 子页；没有仓库时由旧路径重定向兜底
+  const repoBase = useRepoBase();
   const navigate = useNavigate();
-
-  useEffect(() => {
-    setCrumbs([{ label: t("nav.watch") }, { label: t("overview.title") }]);
-  }, [setCrumbs, t]);
 
   const { data: dash, error, refetch, isPending } = useApiQuery<DashboardData>({
     queryKey: ["overview", "dashboard"],
@@ -369,7 +365,7 @@ export function OverviewPage() {
           </p>
         </div>
         <div className="flex flex-none items-center gap-2.5 pb-1">
-          <Link to="/pull-requests">
+          <Link to={repoSegmentHref(repoBase, "pull-requests")}>
             <StatusPill tone={dash && dash.open_prs > 0 ? "warn" : "good"} lamp live>
               {dash ? t("overview.prsOpen", { count: dash.open_prs }) : t("overview.prQueue")}
             </StatusPill>
@@ -430,7 +426,7 @@ export function OverviewPage() {
               title={t("overview.awaitingReviewAria")}
               count={queueCount}
               meta={
-                <Link to="/pull-requests" className="text-muted-2 hover:text-amber transition-colors">
+                <Link to={repoSegmentHref(repoBase, "pull-requests")} className="text-muted-2 hover:text-amber transition-colors">
                   {t("overview.allPullRequests")}
                 </Link>
               }
@@ -476,8 +472,7 @@ export function OverviewPage() {
                     type="button"
                     className="border-edge-1 hover:bg-ink-750/35 grid w-full grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-3.5 border-b py-3 pl-0 rounded-md text-left transition-colors last:border-b-0"
                     onClick={() => {
-                      selectRepo(repo.id);
-                      void navigate("/code");
+                      void navigate(`/${repo.path}/code`);
                     }}
                   >
                     <RepoGlyph letter={(repo.name[0] ?? "?").toLowerCase()} tone={GLYPH_TONES[index % GLYPH_TONES.length]} />

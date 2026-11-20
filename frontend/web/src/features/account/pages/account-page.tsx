@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Plus, Trash2 } from "lucide-react";
@@ -13,7 +13,6 @@ import { api, getAccessToken } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import { formatRelative } from "@/lib/datetime/format";
 import { useAuthStore } from "@/stores/auth-store";
-import { useUiStore } from "@/stores/ui-store";
 
 /** GET /api/v1/keys 的列表项（key_controller.SSHKeyResponse）。 */
 interface SshKey {
@@ -62,16 +61,11 @@ const PREF_LABELS: { key: keyof NotificationPreference; labelKey: string }[] = [
  */
 export function AccountPage() {
   const { t } = useTranslation();
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
   const username = useAuthStore((state) => state.user?.username);
 
-  useEffect(() => {
-    setCrumbs([{ label: t("account.kicker") }, { label: t("account.title") }]);
-  }, [setCrumbs, t]);
-
   return (
-    <div className="mx-auto w-full max-w-[860px] px-[34px] pt-[30px] pb-20">
-      <header className="mb-6">
+    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+      <header className="mb-6 max-w-[860px]">
         <p className="text-faint text-xs font-semibold tracking-[0.16em] uppercase">
           {t("account.kicker")}
         </p>
@@ -84,12 +78,27 @@ export function AccountPage() {
         </p>
       </header>
 
-      <div className="flex flex-col gap-4">
-        <ProfileSection />
-        <PasswordSection />
-        <SshKeySection />
-        <NotificationSection />
-        <OAuthSection />
+      {/* 参照仓库设置页的排布：卡片按列流动，窄屏单列、宽屏两三列，高低不一的
+          卡片各自独立，靠多列布局自动配平，不用把整页挤在一个窄栏里。 */}
+      <div className="gap-4 xl:columns-2 2xl:columns-3">
+        <div className="mb-4 break-inside-avoid">
+          <AvatarSection />
+        </div>
+        <div className="mb-4 break-inside-avoid">
+          <ProfileSection />
+        </div>
+        <div className="mb-4 break-inside-avoid">
+          <PasswordSection />
+        </div>
+        <div className="mb-4 break-inside-avoid">
+          <SshKeySection />
+        </div>
+        <div className="mb-4 break-inside-avoid">
+          <NotificationSection />
+        </div>
+        <div className="mb-4 break-inside-avoid">
+          <OAuthSection />
+        </div>
       </div>
     </div>
   );
@@ -116,32 +125,12 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** 资料与头像：字段少，整表单提交；成功后刷新会话里的用户信息。 */
-function ProfileSection() {
+/** 头像：单独一张小卡片，上传成功后就刷新会话里的用户信息。 */
+function AvatarSection() {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const reloadMe = useAuthStore((state) => state.reloadMe);
-  const [fullName, setFullName] = useState(user?.full_name ?? "");
-  const [email, setEmail] = useState(user?.email ?? "");
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
-
-  const saveMutation = useApiMutation<void, { full_name: string; email: string }>(
-    async (input) => {
-      const res = await api.PUT("/api/v1/users/{user_id}", {
-        params: { path: { user_id: user?.id ?? "" } },
-        body: input as never,
-      });
-      if (res.error) {
-        const detail = (res.error as { detail?: string }).detail;
-        throw new Error(detail ?? t("account.saveFailed"));
-      }
-      await reloadMe();
-    },
-    {
-      onSuccess: () => toast.success(t("account.saved")),
-      onError: (error) => toast.error(error.message),
-    },
-  );
 
   /** 头像走 multipart，openapi 客户端只拼 JSON，和 Release 附件一样用原生 fetch。 */
   const uploadAvatar = async (file: File) => {
@@ -162,41 +151,73 @@ function ProfileSection() {
   };
 
   return (
-    <Section title={t("account.profile")} hint={t("account.profileHint")}>
-      <div className="flex items-center gap-3">
+    <Section title={t("account.avatar")} hint={t("account.avatarHint")}>
+      <div className="flex items-center gap-4">
         {user?.avatar_url ? (
           <img
             src={user.avatar_url}
             alt=""
-            className="border-edge-2 size-12 rounded-full border object-cover"
+            className="border-edge-2 size-16 rounded-full border object-cover"
           />
         ) : (
           <ToneAvatar
             initials={(user?.full_name || user?.username || "?").slice(0, 2).toUpperCase()}
             tone="amber"
-            size="md"
+            size="lg"
           />
         )}
-        <div className="flex flex-col gap-1">
-          <span className="text-muted-2 text-xs">{t("account.avatarHint")}</span>
-          <div className="flex items-center gap-2">
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/gif,image/webp"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) void uploadAvatar(file);
-              }}
-            />
-            <Button size="sm" variant="ghost" onClick={() => avatarInputRef.current?.click()}>
-              {t("account.chooseImage")}
-            </Button>
-          </div>
+        <div className="flex min-w-0 flex-col items-start gap-2">
+          <span className="text-faint truncate font-mono text-2xs">
+            {user?.username ?? "—"}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => avatarInputRef.current?.click()}>
+            {t("account.chooseImage")}
+          </Button>
         </div>
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void uploadAvatar(file);
+          }}
+        />
       </div>
+    </Section>
+  );
+}
+
+/** 资料：字段少，整表单提交；成功后刷新会话里的用户信息。 */
+function ProfileSection() {
+  const { t } = useTranslation();
+  const user = useAuthStore((state) => state.user);
+  const reloadMe = useAuthStore((state) => state.reloadMe);
+  const [fullName, setFullName] = useState(user?.full_name ?? "");
+  const [email, setEmail] = useState(user?.email ?? "");
+
+  const saveMutation = useApiMutation<void, { full_name: string; email: string }>(
+    async (input) => {
+      const res = await api.PUT("/api/v1/users/{user_id}", {
+        params: { path: { user_id: user?.id ?? "" } },
+        body: input as never,
+      });
+      if (res.error) {
+        const detail = (res.error as { detail?: string }).detail;
+        throw new Error(detail ?? t("account.saveFailed"));
+      }
+      await reloadMe();
+    },
+    {
+      onSuccess: () => toast.success(t("account.saved")),
+      onError: (error) => toast.error(error.message),
+    },
+  );
+
+  return (
+    <Section title={t("account.profile")} hint={t("account.profileHint")}>
       <Field label={t("account.fullName")}>
         <Input
           value={fullName}

@@ -1,19 +1,16 @@
-import { Languages, LogOut, MoreHorizontal, Plus, Shield, UserRound } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Languages, LogOut, MoreHorizontal, Shield, UserRound } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink, useLocation, useNavigate } from "react-router";
+import { Link, NavLink, useNavigate } from "react-router";
 
 import { ToneAvatar } from "@/components/kit/kit";
-import { SkeletonText } from "@/components/kit/skeletons";
 import { BrandMark } from "@/components/brand/brand-mark";
-import { CreateRepositoryDialog } from "@/features/repository/components/create-repository-dialog";
-import { INSTANCE_SECTION, NAV_SECTIONS, type NavSection } from "@/components/layout/nav-sections";
-import { formatRelative } from "@/lib/datetime/format";
+import { INSTANCE_SECTION, NAV_SECTIONS, type NavItem } from "@/components/layout/nav-sections";
 import { cn } from "@/lib/utils";
 import { LOCALE_LABELS, normalizeLocale, type Locale } from "@/lib/i18n/locales";
 import { setLocale } from "@/lib/i18n";
+import { navItemHref, useRepoBase } from "@/lib/repo-route";
 import { useAuthStore } from "@/stores/auth-store";
-import { useRepoStore, type RepoSummary } from "@/stores/repo-store";
 import { useUiStore } from "@/stores/ui-store";
 import {
   DropdownMenu,
@@ -23,14 +20,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-
-/** 当前仓库页在侧栏嵌套的「你在这里」视图；对象详情由页面自己显示。 */
-const REPO_HERE: Record<string, string> = {
-  "/code": "nav.code",
-  "/pull-requests": "nav.pullRequests",
-  "/issues": "nav.issues",
-  "/chat": "nav.chat",
-};
 
 /** 由用户名推导头像缩写（full_name 优先，取首字母）。 */
 function initialsOf(name: string | null | undefined, fallback: string): string {
@@ -44,12 +33,13 @@ function initialsOf(name: string | null | undefined, fallback: string): string {
     .toUpperCase();
 }
 
-function NavItemRow({ item }: { item: NavSection["items"][number] }) {
+function NavItemRow({ item, to }: { item: NavItem; to: string }) {
   const { t } = useTranslation();
   return (
     <NavLink
-      to={item.to}
-      end={item.to === "/"}
+      to={to}
+      // 精确匹配：仓库可能就叫 admin/agent，前缀匹配会让实例级条目在仓库页上一起亮
+      end
       className={({ isActive }) =>
         cn(
           "relative mb-0.5 flex h-[34px] items-center gap-2.5 rounded-md px-2.5 text-sm font-medium transition-colors",
@@ -87,7 +77,7 @@ function NavGroup({
   children,
 }: {
   label: string;
-  /** 分组标题右侧的操作按钮（如「新建仓库」）。 */
+  /** 分组标题右侧的操作按钮。 */
   action?: ReactNode;
   children: ReactNode;
 }) {
@@ -102,50 +92,11 @@ function NavGroup({
   );
 }
 
-function RepoRow({
-  repo,
-  isActive,
-  onSelect,
-}: {
-  repo: RepoSummary;
-  isActive: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <button
-      type="button"
-      className={cn(
-        "mb-0.5 grid w-full grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-[9px] rounded-md px-2.5 py-1.5 text-left transition-colors",
-        isActive ? "bg-ink-750/40 text-bone" : "text-muted hover:bg-ink-750/45 hover:text-bone-2",
-      )}
-      onClick={() => onSelect(repo.id)}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-[5px] shrink-0 rounded-full",
-          isActive ? "bg-amber shadow-[0_0_8px_rgba(242,174,91,0.65)]" : "bg-faint",
-        )}
-      />
-      <span className="min-w-0 flex flex-col gap-px">
-        <span className="truncate text-sm font-medium leading-tight">{repo.name}</span>
-        <span className="text-faint truncate text-2xs leading-snug">
-          {t("nav.pushed", { time: formatRelative(repo.updated_at) })}
-        </span>
-      </span>
-      <span aria-hidden="true" className="text-faint mt-0.5 self-start font-mono text-2xs">
-        {repo.watch_count || repo.star_count || ""}
-      </span>
-    </button>
-  );
-}
-
 /**
  * 折叠态：垂直居中的图标 dock。
  *
  * 只保留导航图标（含管理员控制台），不重复品牌与展开按钮；
- * 展开由顶栏最左侧的折叠按钮负责。
+ * 展开由顶栏最左侧的折叠按钮负责，仓库切换则在顶栏切换器里。
  *
  * 用 `fixed` 浮在内容之上，而不是留在横向 flex 里占一列：占列会让顶栏
  * 从 dock 右侧才开始，左上角因此空出一块深色缺口。浮起来后顶栏横跨
@@ -155,6 +106,7 @@ function SidebarDock() {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const isAdmin = user?.is_admin ?? false;
+  const base = useRepoBase();
 
   const items = [
     ...NAV_SECTIONS.flatMap((section) => section.items),
@@ -170,8 +122,9 @@ function SidebarDock() {
       {items.map((item) => (
         <NavLink
           key={item.id}
-          to={item.to}
-          end={item.to === "/"}
+          to={navItemHref(item, base)}
+          // 同上：实例级路径与 `/:owner/:repo` 头段可能同名，只认精确地址
+          end
           title={t(item.labelKey)}
           aria-label={t(item.labelKey)}
           className={({ isActive }) =>
@@ -190,22 +143,19 @@ function SidebarDock() {
 }
 
 /**
- * 侧栏：品牌 → 实例卡 → 个人/仓库导航 → 仓库列表 → 底部账号。
+ * 侧栏：品牌 → 实例卡 → 个人/仓库/实例导航 → 底部账号。
  *
- * 仓库列表与账号信息来自真实会话（repo-store / auth-store）；层级与原型
- * 一致：当前仓库页在仓库条目下方嵌套「视图 · 对象」两行，共享同一块底色。
+ * 仓库不在侧栏里选：它是应用层上下文，切换入口在顶栏。仓库面条目的
+ * 目标地址带当前仓库前缀，和页面地址保持同一套 `/:owner/:repo/*` 结构。
  */
 export function Sidebar() {
   const { t, i18n } = useTranslation();
-  const { pathname } = useLocation();
-  const here = REPO_HERE[pathname];
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
-  const { repos, current, select } = useRepoStore();
   const navigate = useNavigate();
+  const base = useRepoBase();
 
   const isAdmin = user?.is_admin ?? false;
-  const [createOpen, setCreateOpen] = useState(false);
   const sidebarCollapsed = useUiStore((state) => state.sidebarCollapsed);
 
   const activeLocale = normalizeLocale(i18n.resolvedLanguage ?? i18n.language);
@@ -257,59 +207,17 @@ export function Sidebar() {
           <div key={section.label} className={cn(index > 0 && "mt-4 border-edge-1 border-t pt-[15px]")}>
             <NavGroup label={section.label}>
               {section.items.map((item) => (
-                <NavItemRow key={item.id} item={item} />
+                <NavItemRow key={item.id} item={item} to={navItemHref(item, base)} />
               ))}
             </NavGroup>
           </div>
         ))}
 
-        {/* 仓库列表（真实数据） */}
-        <div className="mt-4 border-edge-1 border-t pt-[15px]">
-          <NavGroup
-            label={t("nav.repositories")}
-            action={
-              <button
-                type="button"
-                aria-label={t("nav.newRepository")}
-                title={t("nav.newRepository")}
-                onClick={() => setCreateOpen(true)}
-                className="text-muted-2 hover:text-amber-2 -my-1 inline-flex size-4 items-center justify-center rounded transition-colors"
-              >
-                <Plus className="size-[13px]" aria-hidden="true" />
-              </button>
-            }
-          >
-            {repos.length === 0 ? (
-              useRepoStore.getState().loading ? (
-                <SkeletonText lines={3} widths={["72%", "88%", "64%"]} className="px-2.5 py-1" />
-              ) : (
-                <p className="text-faint px-2.5 py-1 text-xs">{t("nav.noRepositories")}</p>
-              )
-            ) : (
-              repos.map((repo) => {
-                const isActive = repo.id === current?.id;
-                return (
-                  <div key={repo.id}>
-                    <RepoRow repo={repo} isActive={isActive} onSelect={select} />
-                    {isActive && here ? (
-                      <div className="relative mb-1.5 flex flex-col gap-0.5 rounded-md bg-ink-750/40 py-1.5 pr-2.5 pl-[25px] before:absolute before:top-2 before:bottom-[9px] before:left-4 before:w-px before:bg-amber/40 before:content-['']">
-                        <span className="text-amber text-2xs font-semibold tracking-[0.04em] leading-snug">
-                          {t(here)}
-                        </span>
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })
-            )}
-          </NavGroup>
-        </div>
-
         {isAdmin ? (
           <div className="mt-4 border-edge-1 border-t pt-[15px]">
             <NavGroup label={INSTANCE_SECTION.label}>
               {INSTANCE_SECTION.items.map((item) => (
-                <NavItemRow key={item.id} item={item} />
+                <NavItemRow key={item.id} item={item} to={navItemHref(item, base)} />
               ))}
             </NavGroup>
           </div>
@@ -383,8 +291,6 @@ export function Sidebar() {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-
-      <CreateRepositoryDialog open={createOpen} onOpenChange={setCreateOpen} />
     </nav>
   );
 }

@@ -1,10 +1,12 @@
-import { lazy, Suspense } from "react";
-import { createBrowserRouter } from "react-router";
+import { lazy, Suspense, type ReactNode } from "react";
+import { createBrowserRouter, Navigate } from "react-router";
 
 import { AppShell } from "@/components/layout/app-shell";
 import { PageFallback } from "@/components/layout/page-fallback";
+import { RepoLayout, RepoRedirect, RepoUnknownSegment } from "@/components/layout/repo-layout";
 import { AnonOnly, RequireAuth } from "@/components/auth/require-auth";
 import { OverviewPage } from "@/features/overview/pages/overview-page";
+import { REPO_SEGMENTS } from "@/lib/repo-route";
 
 /**
  * 页面级懒加载。
@@ -51,12 +53,19 @@ const LoginPage = lazy(() =>
   import("@/features/auth/pages/login-page").then((m) => ({ default: m.LoginPage })),
 );
 
+/** 懒加载页面统一包一层落点骨架。 */
+function page(element: ReactNode) {
+  return <Suspense fallback={<PageFallback />}>{element}</Suspense>;
+}
+
 /**
  * 路由表。nginx 用 `try_files $uri $uri/ /index.html` 兜底，因此直接用 history 模式。
  *
- * 仓库级页面按 `/:owner/:repo/...` 组织是后续接真实数据时的事；当前还原
- * 阶段保持扁平路由。实例级页面挂在 `/admin` 下，是否可达由后端裁决。
- * 登录页独立于 AppShell（无侧栏顶栏）。
+ * 两级组织：实例级页面（概览 `/`、Agent、账号、管理台）是单段路径；仓库级
+ * 页面是 `/:owner/:repo/<子页>`，仓库身份写在地址里，刷新与分享都以 URL
+ * 为准，由 `RepoLayout` 解析成仓库对象。旧扁平地址（`/code`、`/issues`…）
+ * 保留重定向，书签与外部链接不至于 404。静态段优先于 `:owner/:repo`，
+ * 实例级路径因此不会被当成仓库前缀。
  */
 export const router = createBrowserRouter([
   {
@@ -82,92 +91,72 @@ export const router = createBrowserRouter([
         element: <OverviewPage />,
       },
       {
-        path: "code",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <CodePage />
-          </Suspense>
-        ),
-      },
-      {
-        path: "commits",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <CommitsPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: "actions",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <ActionsPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: "issues",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <IssuesPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: "pull-requests",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <PullPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: "settings",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <RepositorySettingsPage />
-          </Suspense>
-        ),
+        path: "agent",
+        element: page(<AgentPage />),
       },
       {
         path: "account",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <AccountPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: "releases",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <ReleasesPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: "agent",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <AgentPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: "chat",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <ChatPage />
-          </Suspense>
-        ),
+        element: page(<AccountPage />),
       },
       {
         path: "admin",
-        element: (
-          <Suspense fallback={<PageFallback />}>
-            <AdminPage />
-          </Suspense>
-        ),
+        element: page(<AdminPage />),
+      },
+      // 旧扁平地址：等仓库列表加载后重定向到当前仓库的同名子页
+      ...REPO_SEGMENTS.map((segment) => ({
+        path: segment,
+        element: <RepoRedirect segment={segment} />,
+      })),
+      {
+        path: ":owner/:repo",
+        element: <RepoLayout />,
+        children: [
+          {
+            index: true,
+            element: <Navigate to="code" replace />,
+          },
+          {
+            path: "code",
+            element: page(<CodePage />),
+          },
+          {
+            path: "commits",
+            element: page(<CommitsPage />),
+          },
+          {
+            path: "actions",
+            element: page(<ActionsPage />),
+          },
+          {
+            path: "issues",
+            element: page(<IssuesPage />),
+          },
+          {
+            path: "pull-requests",
+            element: page(<PullPage />),
+          },
+          {
+            path: "releases",
+            element: page(<ReleasesPage />),
+          },
+          {
+            path: "settings",
+            element: page(<RepositorySettingsPage />),
+          },
+          {
+            path: "chat",
+            element: page(<ChatPage />),
+          },
+          {
+            path: "*",
+            element: <RepoUnknownSegment />,
+          },
+        ],
+      },
+      {
+        // 单段未知路径（/foo）不是仓库地址，回工作台
+        path: "*",
+        element: <Navigate to="/" replace />,
       },
     ],
   },

@@ -1,10 +1,8 @@
-import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { RepoTabs } from "@/components/layout/repo-tabs";
 import { BuildsSection } from "@/features/settings/components/builds-section";
 import { useRepoStore } from "@/stores/repo-store";
-import { useUiStore } from "@/stores/ui-store";
 
 /**
  * Actions 页：仓库构建（CI 回调）列表与日志。
@@ -14,11 +12,6 @@ import { useUiStore } from "@/stores/ui-store";
 export function ActionsPage() {
   const { t } = useTranslation();
   const repo = useRepoStore((state) => state.current);
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
-
-  useEffect(() => {
-    setCrumbs([{ label: repo?.name ?? "—" }, { label: t("nav.actions") }]);
-  }, [setCrumbs, repo?.name, t]);
 
   return (
     <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">

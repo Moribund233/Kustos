@@ -98,6 +98,11 @@ export async function signIn(page: Page): Promise<void> {
       await route.fulfill({ json: { items: [MOCK_REPO], total: 1, page: 1, limit: 100 } });
       return;
     }
+    // 仓库级深链接最后会落到 slug 解析端点；桩里直接回同一份仓库
+    if (/^\/api\/v1\/repo\/[^/]+\/[^/]+$/.test(pathname)) {
+      await route.fulfill({ json: MOCK_REPO });
+      return;
+    }
     if (pathname.endsWith("/branches")) {
       await route.fulfill({ json: [{ name: "main", is_default: true }] });
       return;
@@ -214,12 +219,40 @@ export async function signIn(page: Page): Promise<void> {
 /**
  * 打开需要登录的页面。
  *
+ * 用例按子页书写（`/code?path=README.md`），这里补上桩仓库的
+ * `/:owner/:repo` 前缀——仓库级页面就是靠地址里的仓库段工作的。
+ *
  * @param page Playwright 页面
  * @param path 站内路径
  */
 export async function gotoApp(page: Page, path: string): Promise<void> {
   await signIn(page);
-  await page.goto(path);
+  await page.goto(withRepoPrefix(path));
   // 会话恢复与仓库列表都是异步的，等侧栏出现再断言，避免拿到跳转瞬间的登录页
   await page.getByRole("navigation").first().waitFor();
+}
+
+/** 仓库子页段；实例级路径（`/`、`/agent`…）不在其中。 */
+const REPO_PAGE_SEGMENTS = [
+  "code",
+  "commits",
+  "issues",
+  "pull-requests",
+  "actions",
+  "releases",
+  "chat",
+  "settings",
+];
+
+/**
+ * 给旧扁平子页路径补仓库前缀；已经是 `/:owner/:repo/...` 的地址原样返回。
+ *
+ * @param path 用例书写的站内路径
+ * @returns 可直接导航的地址
+ */
+function withRepoPrefix(path: string): string {
+  const [pathname = "", query] = path.split("?");
+  const segment = pathname.replace(/^\//, "");
+  if (!REPO_PAGE_SEGMENTS.includes(segment)) return path;
+  return `/${MOCK_REPO.path}/${segment}${query ? `?${query}` : ""}`;
 }

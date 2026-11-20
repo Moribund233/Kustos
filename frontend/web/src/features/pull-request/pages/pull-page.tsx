@@ -28,7 +28,6 @@ import { formatRelative } from "@/lib/datetime/format";
 import { Markdown } from "@/lib/markdown/markdown";
 import { useAuthStore } from "@/stores/auth-store";
 import { useRepoStore } from "@/stores/repo-store";
-import { useUiStore } from "@/stores/ui-store";
 
 import { toDiffPayload } from "../lib/diff";
 import type {
@@ -105,7 +104,6 @@ function toneFor(id: string | undefined): AvatarTone {
  */
 export function PullPage() {
   const { t } = useTranslation();
-  const setCrumbs = useUiStore((state) => state.setCrumbs);
   const queryClient = useQueryClient();
   const repo = useRepoStore((state) => state.current);
   const me = useAuthStore((state) => state.user);
@@ -363,10 +361,6 @@ export function PullPage() {
     const first = listQuery.data.items?.[0];
     if (first) setSearchParams({ pr: String(first.pr_number) }, { replace: true });
   }, [prNumber, listQuery.data, setSearchParams]);
-
-  useEffect(() => {
-    setCrumbs([{ label: t("nav.pullRequests") }, ...(prLabel ? [{ label: prLabel }] : [])]);
-  }, [setCrumbs, t, prLabel]);
 
   if (!repo) {
     return <PullEmpty title={t("pullRequest.noRepo")} hint={t("pullRequest.noRepoHint")} />;
