@@ -52,6 +52,8 @@ ROOT_LAYER = "root"
 #: 同日 479 → 480：新增 PKCE 授权码控制器的路由注册，同 create_api_router 既有模式。
 #: 同日 480 → 482：PKCE 授权码清理并入保留任务（幂等记录同构的分支），
 #: 以及 client-compat 控制器的路由注册；两者均为既有模式，无新增跨层依赖。
+#: 2026-11-20：errors/recent 的 recent_errors 由函数体内提升到模块级，
+#: 计数回到 482（api 层本就允许依赖 services，延迟导入没有理由）。
 _DEFERRED_BASELINE = 482
 
 

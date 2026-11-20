@@ -18,6 +18,7 @@ from app.core.constants import (
 from app.api.deps import get_current_user, get_current_admin_user
 from app.api.prefixes import get_route_prefix
 from app.models.user import User
+from app.services.repository.audit_query_service import recent_errors
 
 # 创建路由实例
 router = APIRouter(prefix=get_route_prefix("error"), tags=["errors"])
@@ -177,8 +178,6 @@ async def get_recent_errors(
     Returns:
         list[ErrorLogEntry]: 错误日志列表（时间**新→旧**）
     """
-    from app.services.repository.audit_query_service import recent_errors
-
     entries = await recent_errors(limit=limit, days=days)
     return [
         ErrorLogEntry(
