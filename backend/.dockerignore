@@ -16,9 +16,10 @@ config.toml
 *.backup.*
 *.pid
 
-# 本地数据目录（仓库存储）
+# 本地数据目录（仓库存储 / 上传物）
 repositories/
 logs/
+data/
 
 # Python 缓存
 __pycache__/

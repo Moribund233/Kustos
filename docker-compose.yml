@@ -69,6 +69,9 @@ services:
       - repos:/data/repositories
       - lfs:/data/lfs
       - app-logs:/app/logs
+      # 用户上传物（头像 / 聊天附件 / 发行附件）落在 [storage].upload_root，
+      # 默认 ./data/uploads。不挂卷就只在容器可写层，重建即清空。
+      - uploads:/app/data/uploads
     logging:
       driver: json-file
       options:
@@ -421,6 +424,8 @@ volumes:
   repos:
     driver: local
   lfs:
+    driver: local
+  uploads:
     driver: local
   app-logs:
     driver: local

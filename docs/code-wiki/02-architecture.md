@@ -169,7 +169,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | `postgres` | `pgvector/pgvector:pg16` | 5432（内网） | `postgres-data` | 主库 + 向量 |
 | `redis` | `redis:7-alpine` | 6379（内网） | 无持久化 | 缓存/pubsub/队列 |
-| `app` | `kustos-app`（`backend/Dockerfile`） | `127.0.0.1:${KUSTOS_API_PORT:-18091}→8000` | repos/lfs/app-logs | FastAPI 业务 |
+| `app` | `kustos-app`（`backend/Dockerfile`） | `127.0.0.1:${KUSTOS_API_PORT:-18091}→8000` | repos/lfs/app-logs/uploads | FastAPI 业务 |
 | `agent-worker` | 同 app 镜像 | 无 | repos/app-logs | arq Agent 作业 |
 | `collab` | `docker/collab/Dockerfile` | 4444/4445（内网） | 无 | Hocuspocus Yjs |
 | `git-cgi` | `docker/git-cgi/Dockerfile` | `127.0.0.1:${KUSTOS_GIT_HTTP_PORT:-19010}` | repos | Git HTTP |
@@ -186,6 +186,10 @@ flowchart LR
 - `repos`：所有 Git 裸仓库，app/git-cgi/sshd/agent-worker 共享。
 - `lfs`：本机 LFS 对象。
 - `app-logs`：按日期目录的 app/error/audit 日志。
+- `uploads`：用户上传物，挂到 app 的 `/app/data/uploads`（`[storage].upload_root`：
+  头像 `avatars/`、聊天附件 `attachments/`、发行附件 `release-assets/`）。
+  不挂卷时这些文件只存在于容器可写层，`up --build` 重建即清空，而数据库里的
+  `avatar_url` / `file_path` 仍指向旧文件 → 前端表现为图片 404。
 - 网络默认 `kustos-network`（bridge），监控栈复用同名网络。
 - 资源限制按服务设置（app 4C/2G，worker 2C/1G，collab 1C/512M 等）。
 

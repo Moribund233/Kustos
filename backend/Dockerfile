@@ -84,9 +84,11 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 COPY . /app/
 
 # 创建非 root 用户
+# /app/data/uploads 必须在这里建好并归 kustos 所有：compose 把 uploads 卷挂到
+# 该路径，Docker 首次创建空卷时从镜像复制目录及其属主，卷才会对 uid 1000 可写。
 RUN groupadd -g 1000 kustos && useradd -u 1000 -g kustos kustos \
-    && mkdir -p /data/repositories /data/lfs /app/logs \
-    && chown -R kustos:kustos /data /app /data/repositories /app/logs
+    && mkdir -p /data/repositories /data/lfs /app/logs /app/data/uploads \
+    && chown -R kustos:kustos /data /app /data/repositories /app/logs /app/data
 
 # 切换到非 root 用户
 USER kustos

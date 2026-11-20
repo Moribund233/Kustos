@@ -56,6 +56,7 @@
 | `repos` | bare Git 仓库 | 必须与 DB 一起备份（`mgt.sh backup --with-data`） |
 | `lfs` | LFS 对象 | 可单独备份 |
 | `app-logs` | 按日期 app/error/audit 日志 | 可选 |
+| `uploads` | 用户上传物（头像/聊天附件/发行附件），挂在 app 的 `/app/data/uploads` | 必须与 DB 一起备份（`--with-data`），否则库里的路径指向空文件 |
 | `postgres-data` | 数据库 | `pg_dump` |
 | `prometheus-data` / `grafana-data` | 监控数据 | 可选 |
 
