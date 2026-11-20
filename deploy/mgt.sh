@@ -11,7 +11,7 @@
 #   status                   查看容器状态与健康
 #   logs [svc...]            跟踪日志（默认全部）
 #   init [--check-only]      执行数据库初始化 / 只读就绪校验
-#   backup [--with-data] [dir]   备份数据库+配置（--with-data 含 Git 仓库数据）
+#   backup [--with-data] [dir]   备份数据库+配置（--with-data 含 Git 仓库与上传文件）
 #   restore <backup文件> [--with-data]   恢复备份（破坏性, 需确认）
 #   upgrade [--tag X] [--no-build]       升级（自动备份 → 构建 → 迁移 → 重启）
 #   rollback [backup文件]    回滚到最近一次备份（相当于 restore + 重启）
@@ -129,6 +129,19 @@ cmd_backup() {
     wait_running kustos-git-cgi 90 2>/dev/null || true
     compose exec -T git-cgi sh -c 'cd /data/repositories && tar czf - .' > "$stage/repos.tar.gz" \
       || log_warn "repos 数据卷备份失败, 继续（归档中不含仓库数据）"
+
+    # 用户上传物（头像/聊天附件/发行附件）：DB 里存的是文件路径，只恢复数据库
+    # 会留下指向空文件的死链接，所以与 repos 同属 --with-data。
+    log_info "备份上传数据卷 (uploads)..."
+    compose up -d app
+    wait_running kustos-app 90 2>/dev/null || true
+    compose exec -T app sh -c 'test -d /app/data/uploads && tar czf - -C /app/data/uploads . || true' > "$stage/uploads.tar.gz" \
+      || log_warn "uploads 数据卷备份失败, 继续（归档中不含上传文件）"
+    # exec 失败时重定向已建出空文件；清掉它，免得恢复阶段把 0 字节当成有效归档。
+    if [[ ! -s "$stage/uploads.tar.gz" ]]; then
+      rm -f "$stage/uploads.tar.gz"
+      log_warn "uploads 数据卷为空或未取到, 归档中不含上传文件"
+    fi
   fi
 
   tar czf "$archive" -C "$stage" .
@@ -165,7 +178,9 @@ cmd_restore() {
 
   local stage
   stage="$(mktemp -d)"
-  trap 'rm -rf "$stage"' EXIT
+  # stage 是函数内局部变量，EXIT trap 在函数返回后才执行，那时它已出栈；
+  # 用 ${stage:-} 兜底，否则 set -u 会在收尾时报 unbound variable。
+  trap 'rm -rf "${stage:-}" 2>/dev/null || true' EXIT
   tar xzf "$archive" -C "$stage"
 
   log_warn "恢复将覆盖当前数据库/配置, 该操作不可撤销！"
@@ -217,6 +232,17 @@ cmd_restore() {
       || log_warn "repos 数据卷恢复失败"
   elif [[ "$with_data" != true ]]; then
     log_info "未指定 --with-data, 跳过 Git 仓库数据卷（如需要请加该参数重新恢复）"
+  fi
+
+  if [[ "$with_data" == true && -f "$stage/uploads.tar.gz" ]]; then
+    log_info "恢复上传数据卷 (uploads)..."
+    compose up -d app
+    wait_running kustos-app 90 2>/dev/null || true
+    compose exec -T app sh -c 'mkdir -p /app/data/uploads && cd /app/data/uploads && tar xzf -' \
+      < "$stage/uploads.tar.gz" \
+      || log_warn "uploads 数据卷恢复失败"
+  elif [[ "$with_data" != true ]]; then
+    log_info "未指定 --with-data, 跳过上传数据卷（头像/附件会保持当前状态）"
   fi
 
   log_info "重新启动服务..."
@@ -360,7 +386,7 @@ cmd_doctor() {
 
 # ---------- 卸载 ----------
 cmd_uninstall() {
-  log_warn "卸载将删除全部数据（数据库 / Git 仓库 / 日志），且不可恢复！"
+  log_warn "卸载将删除全部数据（数据库 / Git 仓库 / 上传文件 / 日志），且不可恢复！"
   confirm "确定卸载 Kustos ?" || die "已取消"
   log_warn "请再次确认, 该操作将执行 docker compose down -v 删除数据卷。"
   local answer
@@ -387,8 +413,8 @@ Kustos 运维命令
   status                查看容器状态与健康
   logs [svc...]         跟踪日志（默认全部）
   init [--check-only]   执行数据库初始化 / 只读就绪校验
-  backup [--with-data] [dir]   备份数据库+配置（--with-data 含 Git 仓库数据）
-  restore <备份文件> [--with-data]  恢复备份（破坏性, 需确认）
+  backup [--with-data] [dir]   备份数据库+配置（--with-data 含 Git 仓库与上传文件）
+  restore <备份文件> [--with-data]  恢复备份（--with-data 含仓库与上传文件，破坏性）
   upgrade [--tag X] [--no-build]   升级（自动备份 → 构建 → 迁移 → 重启）
   rollback [备份文件]    回滚到最近备份（restore + 重启）
   reset-admin [新密码]   重设管理员密码（缺省用 .env 中的值）

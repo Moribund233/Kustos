@@ -205,6 +205,22 @@ wait_healthy() {
   die "等待 ${name} 超时（${timeout}s），请查看: docker logs ${name}"
 }
 
+# 等待容器进入 running 状态（不等 healthcheck）。参数：容器名 超时秒数。
+# 备份/恢复只要容器能 exec 即可，不应被 app 30s 一次的健康检查拖住。
+wait_running() {
+  local name="${1:?wait_running 需要容器名}"
+  local timeout="${2:-60}"
+  local status elapsed=0
+  while ((elapsed < timeout)); do
+    status="$(docker inspect --format '{{.State.Status}}' "$name" 2>/dev/null || echo "missing")"
+    [[ "$status" == "running" ]] && return 0
+    sleep 1
+    elapsed=$((elapsed + 1))
+  done
+  log_warn "等待 ${name} 启动超时（${timeout}s）"
+  return 1
+}
+
 # 安装全局 kustos 命令（软链到 /usr/local/bin）。无 sudo 权限时返回 1，由调用方降级为警告。
 install_global_cli() {
   local src="$PROJECT_ROOT/deploy/kustos.sh"
