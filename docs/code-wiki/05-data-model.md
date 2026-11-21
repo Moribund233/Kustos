@@ -155,9 +155,9 @@ erDiagram
 | 表 | ORM | 关键字段 | 约束/索引 | 说明 |
 | --- | --- | --- | --- | --- |
 | `repo_search_state` | `RepoSearchState` | repository_id(唯一), indexed_commit, index_generation | repository_id 唯一 | 索引已覆盖提交 + 代次（自愈） |
-| `repo_search_chunks` | `RepoSearchChunk` | repository_id, path, chunk_index, symbol, kind, start_line, end_line, content, size | `(repo,path,chunk_index)` 唯一；`(repo,symbol)` B-tree | 块级全文索引（迁移未建 pg_trgm GIN） |
+| `repo_search_chunks` | `RepoSearchChunk` | repository_id, path, chunk_index, symbol, kind, start_line, end_line, content, size | `(repo,path,chunk_index)` 唯一；`(repo,symbol)` B-tree；`content` trigram GIN | 块级全文索引（GIN 由迁移 `0007_search_vector_indexes` 建） |
 | `repo_search_refs` | `RepoSearchRef` | repository_id, path, name, line | `(repo,path,name,line)` 唯一；`(repo,name)` 索引 | 标识符引用边 |
-| `repo_search_embeddings` | `RepoSearchEmbedding` | repository_id, path, chunk_index, model, dim, vector | `(repo,path,chunk_index,model)` 唯一 | pgvector `vector(1536)` |
+| `repo_search_embeddings` | `RepoSearchEmbedding` | repository_id, path, chunk_index, model, dim, vector | `(repo,path,chunk_index,model)` 唯一；`vector` HNSW | pgvector `vector(1536)`；HNSW（`vector_cosine_ops`）由迁移 `0007_search_vector_indexes` 建 |
 | `repo_commit_index_state` | `RepoCommitIndexState` | repository_id(唯一), indexed_commit, index_generation | repository_id 唯一 | 变更图索引状态 |
 | （`repo_commit_files` 见 Git 组） | — | — | — | — |
 

@@ -156,7 +156,7 @@ flowchart TD
 ### 5.2 关键词检索
 
 - PostgreSQL：`content ILIKE '%q%'`；
-- 代码注释声称由 `pg_trgm` GIN 索引加速，但 **`0001_initial` 迁移只创建了 B-tree 索引**（`(repo,symbol)`、`(repo,path,chunk_index)`），未 `CREATE EXTENSION pg_trgm` 或 GIN 索引——实际执行计划可能退化为顺序扫描；
+- 由 `pg_trgm` 的 GIN 索引 `ix_repo_search_chunks_content_trgm`（`content gin_trgm_ops`）加速。扩展与索引由迁移 `0007_search_vector_indexes` 创建（`CREATE EXTENSION IF NOT EXISTS pg_trgm` + `op.create_index(..., postgresql_using="gin")`），模型侧在 `RepoSearchChunk.__table_args__` 同步声明，因此 `Base.metadata.create_all` 建出的测试库同样带索引；
 - 路径前缀过滤、测试文件排除（`_is_test_path`）；
 - 空结果不冒充索引召回，降级 `git_tree`。
 
@@ -227,11 +227,12 @@ flowchart TD
 
 ## 9. 性能建议
 
-1. 建议为 `repo_search_chunks.content` 创建 `pg_trgm` GIN 索引（当前迁移未创建，ILIKE 可能全表扫描）；同时保持 `(repo,symbol)` B-tree。
-2. 合理设置 `index_max_files/bytes`：超大 monorepo 建议提高上限或接受 Git 扫描。
-3. 语义检索成本敏感：控制 `embedding_batch`、`embedding_concurrency`、`embedding_build_budget`。
-4. 变更图索引按需构建（Agent 首次使用时），避免每次 push 全量算。
-5. 默认分支增量更新依赖 push/merge 传入的变更文件列表；若发现索引滞后，调用 reindex。
+1. 子串检索走 `ix_repo_search_chunks_content_trgm`（trigram GIN）；`(repo,symbol)` B-tree 用于符号精确定位，两者互补，勿删任一。
+2. 语义近邻走 `ix_repo_search_embeddings_hnsw`（`vector_cosine_ops`，`m=16`、`ef_construction=64`）：随 chunk/embedding 总量增长可按需提高 `ef_search` 或重建索引。`0007` 故意不用 `CONCURRENTLY`（Alembic 事务内不可并发建索引），重建期间写入短暂阻塞属预期。
+3. 合理设置 `index_max_files/bytes`：超大 monorepo 建议提高上限或接受 Git 扫描。
+4. 语义检索成本敏感：控制 `embedding_batch`、`embedding_concurrency`、`embedding_build_budget`。
+5. 变更图索引按需构建（Agent 首次使用时），避免每次 push 全量算。
+6. 默认分支增量更新依赖 push/merge 传入的变更文件列表；若发现索引滞后，调用 reindex。
 
 ---
 
@@ -243,4 +244,4 @@ flowchart TD
 - `backend/app/services/repository/commit_index_service.py`
 - `backend/app/models/repo_search*.py`、`repo_commit_file.py`
 - `backend/app/api/v1/search_controller.py`、`search_admin_controller.py`
-- 测试：`test_search_service.py`、`test_search_semantic_tuning.py`、`test_chunk_*.py`、`test_embeddings.py`、`test_commit_index_service.py`、`test_index_debt.py`
+- 测试：`test_search_service.py`、`test_search_semantic_tuning.py`、`test_search_indexes.py`、`test_chunk_*.py`、`test_embeddings.py`、`test_commit_index_service.py`、`test_index_debt.py`

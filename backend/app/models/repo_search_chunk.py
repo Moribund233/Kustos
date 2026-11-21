@@ -33,4 +33,12 @@ class RepoSearchChunk(TimestampMixin):
         # find-definition 恒按 (repository_id, symbol) 过滤，缺该索引时每次
         # 都要扫全仓 chunk（本仓 5964 行），随 chunk 数线性劣化。
         Index("ix_repo_search_chunks_repo_symbol", "repository_id", "symbol"),
+        # 子串检索走 ``content ILIKE '%q%'``，B-tree 对它完全不可用；trigram
+        # GIN 把 '%q%' 变成可行的索引扫描（需 pg_trgm 扩展，见 0007 迁移）。
+        Index(
+            "ix_repo_search_chunks_content_trgm",
+            "content",
+            postgresql_using="gin",
+            postgresql_ops={"content": "gin_trgm_ops"},
+        ),
     )

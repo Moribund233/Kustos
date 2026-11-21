@@ -143,6 +143,8 @@ def test_engine(_force_nullpool_async_engine):
     with engine.begin() as conn:
         # pgvector 原生向量列依赖扩展（迁移在生产库建；测试库需显式启用）
         conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
+        # repo_search_chunks 的 trigram GIN 索引同样依赖扩展（迁移里建）
+        conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS pg_trgm")
 
     # 创建所有表
     Base.metadata.create_all(bind=engine)
@@ -178,6 +180,8 @@ def isolated_db_url(test_engine):
         with engine.begin() as conn:
             # 模型里有 pgvector 列（repo_search_embeddings），建表前需先开扩展
             conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
+            # 同理：chunk 的 trigram GIN 索引依赖 pg_trgm
+            conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS pg_trgm")
         Base.metadata.create_all(engine)
         engine.dispose()
         yield sync_url
