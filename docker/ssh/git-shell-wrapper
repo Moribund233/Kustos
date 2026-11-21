@@ -1,9 +1,65 @@
 #!/bin/sh
-export GIT_PROJECT_ROOT=/data/repositories
-if [ "$1" = "-c" ] && [ -n "$2" ]; then
-  cmd="$2"
-else
-  echo "Welcome to Kustos Git Server"; exit 0
+# Kustos Git SSH shell —— 只放行 git 服务端命令，不使用 eval。
+#
+# sshd 以 "git-shell-wrapper -c <command>" 的形式调用本脚本（git 客户端执行
+# `ssh git@host git-upload-pack 'owner/repo.git'`）。命令按固定词序解析，
+# 不经过 shell 求值，因此命令注入面为零。
+#
+# 允许的命令：
+#   git-upload-pack <repo>    拉取
+#   git-receive-pack <repo>   推送
+#   git-upload-archive <repo> 归档下载
+set -eu
+
+GIT_PROJECT_ROOT="${GIT_PROJECT_ROOT:-/data/repositories}"
+GIT_BIN_DIR="${GIT_BIN_DIR:-/usr/bin}"
+
+usage() {
+  echo "Welcome to Kustos Git Server"
+  exit 1
+}
+
+# 只接受 `-c <command>`
+if [ "$#" -ne 2 ] || [ "$1" != "-c" ]; then
+  usage
 fi
-eval "set -- $cmd"
-exec /usr/bin/$1 "$GIT_PROJECT_ROOT/${2#/}"
+
+# 期望形态：<service> '<repo>'（git 客户端用单引号包裹路径）；也容忍未加引号
+# 的裸路径（不含空格）。取第一个词为服务名，其余为仓库路径。
+service=${2%% *}
+rest=${2#* }
+if [ "$service" = "$2" ] || [ -z "$rest" ]; then
+  echo "kustos: malformed command" >&2
+  exit 1
+fi
+
+case "$service" in
+  git-upload-pack|git-receive-pack|git-upload-archive) ;;
+  *)
+    echo "kustos: command not allowed: $service" >&2
+    exit 1
+    ;;
+esac
+
+# 去掉首尾单引号（git 客户端总会加）
+case "$rest" in
+  \'*\') repo=${rest#\'}; repo=${repo%\'} ;;
+  *\'*) echo "kustos: malformed repository argument" >&2; exit 1 ;;
+  *) repo=$rest ;;
+esac
+
+# 仓库路径必须落在 GIT_PROJECT_ROOT 内：拒绝绝对路径、空路径与任何 .. 段
+case "$repo" in
+  ""|/*|*..*)
+    echo "kustos: invalid repository path" >&2
+    exit 1
+    ;;
+esac
+
+target="$GIT_PROJECT_ROOT/$repo"
+if [ ! -d "$target" ]; then
+  echo "kustos: repository not found: $repo" >&2
+  exit 1
+fi
+
+exec "$GIT_BIN_DIR/$service" "$target"

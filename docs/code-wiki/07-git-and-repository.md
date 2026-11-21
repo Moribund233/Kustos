@@ -180,7 +180,7 @@ pre-receive 还检查：
 
 1. 目标分支无 DB 记录 → 无保护，放行；
 2. `require_code_review` → 至少 1 个**非作者** approve；
-3. `require_status_checks` → `evaluate_status_checks()`；当前无 CI 来源，默认“无 CI 即通过”，严格模式（`security.strict_status_checks=true`）下零记录视为不通过；
+3. `require_status_checks` → `evaluate_status_checks()`：解析 PR 源分支 tip，查 `build_status` 表——该 commit 的构建**全部 success** 才通过，`pending/running/failure/error/cancelled` 任一出现即阻断；该 commit 无构建记录时默认放行（“无 CI 即通过”），`security.strict_status_checks=true` 下视为未通过；
 4. `override=True` → 仅 owner/admin/全局 admin，跳过校验并写 `pr_activities` 审计。
 
 合并前还会 `check_merge_conflicts`，有冲突直接 400。
@@ -212,12 +212,12 @@ Nginx 关键规则（`docker/gateway/nginx.conf`）：
 ### 6.2 SSH
 
 - `sshd` 容器监听 2222，仅公钥认证，root 禁止；
-- `AuthorizedKeysCommand` 从数据库查询全部 `ssh_keys.public_key`；
-- 登录 shell 为 `git-shell-wrapper`：接受 `-c` 指定的 git 命令并委托 `/usr/bin/<cmd>`，路径映射到 `/data/repositories/<path>`（**当前未做命令白名单**）；
+- `AuthorizedKeysCommand` 从数据库查询全部 `ssh_keys.public_key`（DSN 取 sshd 进程的 `KUSTOS_DB_URL`，容器启动时落成 `/opt/kustos/sshd.db` 0600 文件供脚本回退读取；两者都缺则 fail-closed 返回非零）；
+- 登录 shell 为 `git-shell-wrapper`：**不用 `eval`**，按固定词序解析 `-c <service> '<repo>'`，只放行 `git-upload-pack` / `git-receive-pack` / `git-upload-archive`，拒绝绝对路径与 `..` 段，仓库须存在于 `/data/repositories/<path>`；
 - hooks 与 HTTP 共用 `/opt/kustos/hooks`；
 - `repos` 卷属主对齐 uid=1000（容器内 `git` 用户）。
 
-> 安全注意（现状）：`docker/ssh/authorized_keys_query.py` 中硬编码了内部数据库 DSN（与 compose 的 `KUSTOS_DB_URL` 不一致），且 `git-shell-wrapper` 对 `-c` 命令使用 `eval`。生产部署前建议改为读取环境变量并对命令做白名单校验。
+> 硬化回归：`backend/tests/test_ssh_scripts.py` 对上述两条（无 eval + 白名单、无硬编码 DSN + fail-closed）做静态断言，改脚本即触发。
 
 ### 6.3 Git hooks
 
@@ -240,9 +240,9 @@ Nginx 关键规则（`docker/gateway/nginx.conf`）：
 | 传输端点 upload/download/verify/delete | 仅短时效 **LFS transfer token** | 签名 + 过期 + repo 绑定 + scope + 撤销 + 用户活跃 |
 
 - transfer token 默认 5 分钟（`lfs.transfer_token_ttl_minutes`），放进 action 的 `header`，**不放 URL query**（避免日志泄漏）。
-- 存储：`{lfs.local_path}/{repo_id}/objects/...`，跨仓不可读。
+- 存储：`local` 后端落 `{lfs.local_path}/{repo_id}/objects/...`（默认 `/data/lfs`）；`s3` 后端落 MinIO/S3，键为 `lfs/{repo_id}/objects/ab/cd/{oid}`——两种布局都带仓库维度，跨仓不可读。
+- `storage_backend` 由 `lfs.storage_backend` 选择，`s3` 需要 `aioboto3`/`botocore`（已在 `pyproject.toml` 与 `uv.lock` 锁定）。
 - oid 必须是 64 位小写 hex，防止路径穿越/探测。
-- `storage_backend=s3` 未实现，端点返回 501。
 
 ### 7.2 网关放行
 

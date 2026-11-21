@@ -105,8 +105,8 @@ SECTION_META: Dict[str, ConfigSection] = {
     ),
     "redis": ConfigSection(writable=False),
     "sentry": ConfigSection(writable=False),
-    # ``lfs.s3_*`` 为占位死键（S3 后端未实现，``lfs_controller`` 501）；标注于
-    # 配置视图，保持整节不可写
+    # LFS 后端切换（local ↔ s3）会改变既有对象的存放位置，且 s3_* 凭据属部署态；
+    # 整节保持不可写在配置视图暴露，改动走 config.toml / KUSTOS_LFS_* 环境变量。
     "lfs": ConfigSection(writable=False),
     "search": ConfigSection(writable=True, hot=True),
     "metrics": ConfigSection(writable=False),

@@ -205,7 +205,9 @@ rollback: restore 最近备份 + 重启
 | Agent | key 不入库；SSRF 白名单；写审批；触发器只读 |
 | 数据库 | 仅 PG；SSL 模式可配；连接池上限对齐 |
 
-> 建议修复（现状）：`docker/ssh/authorized_keys_query.py` 硬编码 DSN；`git-shell-wrapper` 使用 `eval`。生产前应改为环境变量读取 + 命令白名单。
+| SSH | `AuthorizedKeysCommand` 的 DSN 取 env / 0600 文件（无硬编码）；`git-shell-wrapper` 无 `eval`、命令白名单、拒绝路径穿越 |
+
+> SSH 侧硬化由 `backend/tests/test_ssh_scripts.py` 静态断言守护（脚本在 `docker/ssh/`，不在应用进程内）。
 
 ---
 

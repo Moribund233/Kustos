@@ -44,7 +44,7 @@ from app.models.repository import Repository
 from app.models.user import User
 from app.services.auth import token_service
 from app.services.lfs.lfs_service import LFSService
-from app.services.lfs.lfs_storage import LocalFSStorage
+from app.services.lfs.lfs_storage import LocalFSStorage, S3Storage
 from app.services.lfs.lfs_token import (
     LFSTransferClaims,
     SCOPE_READ,
@@ -81,12 +81,23 @@ def _require_valid_oid(oid: str) -> str:
 
 
 def get_lfs_service(repo_id: uuid.UUID) -> LFSService:
-    """获取 LFS 服务实例（按 repo_id 隔离——存储键带仓库维度）"""
+    """获取 LFS 服务实例（按 repo_id 隔离——存储键带仓库维度）
+
+    后端由 ``lfs.storage_backend`` 选择：``local`` 落本地卷，``s3`` 落
+    S3/MinIO（对象键同样带仓库维度，跨仓 oid 不可寻址）。
+    """
     config = get_config()
-    if config.lfs.storage_backend == "local":
-        storage = LocalFSStorage(config.lfs.local_path, repo_id)
+    if config.lfs.storage_backend == "s3":
+        storage = S3Storage(
+            bucket=config.lfs.s3_bucket,
+            endpoint=config.lfs.s3_endpoint,
+            access_key=config.lfs.s3_access_key,
+            secret_key=config.lfs.s3_secret_key,
+            region=config.lfs.s3_region,
+            repo_id=repo_id,
+        )
     else:
-        raise HttpStatusException(status_code=501, detail="S3 storage not yet configured", error_code="lfs_s3_not_configured")
+        storage = LocalFSStorage(config.lfs.local_path, repo_id)
     return LFSService(storage)
 
 

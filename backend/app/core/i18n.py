@@ -877,10 +877,6 @@ ERROR_MESSAGES: dict[str, dict[str, str]] = {
         LOCALE_ZH: "CI 回调签名无效",
         LOCALE_EN: "Invalid CI callback signature",
     },
-    "lfs_s3_not_configured": {
-        LOCALE_ZH: "尚未配置 S3 存储",
-        LOCALE_EN: "S3 storage not yet configured",
-    },
     "lfs_operation_unsupported": {
         LOCALE_ZH: "不支持的 LFS 操作",
         LOCALE_EN: "Unsupported LFS operation",

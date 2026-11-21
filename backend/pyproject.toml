@@ -42,6 +42,9 @@ dependencies = [
     "tree-sitter-cpp>=0.23.0",
     "tree-sitter-ruby>=0.23.0",
     "tree-sitter-php>=0.23.0",
+    # LFS 的 S3/MinIO 后端（lfs_controller 按 lfs.storage_backend 选择实现）
+    "aioboto3>=13.0.0",
+    "botocore>=1.34.0",
 ]
 
 [project.optional-dependencies]

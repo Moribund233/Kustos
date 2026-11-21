@@ -119,6 +119,43 @@ class TestStorageInterface:
         assert isinstance(local_storage, LFSStorageBackend)
 
 
+class TestBackendSelection:
+    """``lfs.storage_backend`` → 存储实现的选择（lfs_controller.get_lfs_service）"""
+
+    def test_local_backend_selects_local_storage(self, monkeypatch):
+        from app.api.v1.lfs_controller import get_lfs_service
+        from app.core.config import get_config
+
+        monkeypatch.setattr(get_config().lfs, "storage_backend", "local")
+        repo_id = uuid.uuid4()
+        service = get_lfs_service(repo_id)
+        assert isinstance(service.storage, LocalFSStorage)
+        # 本地后端把 repo 维度编进 base_path，跨仓取对象拿不到本仓文件
+        assert service.storage.base_path.name == str(repo_id)
+
+    def test_s3_backend_selects_s3_storage(self, monkeypatch):
+        """s3 后端不再 501：按配置构造 S3Storage（对象键带 repo 维度）"""
+        from app.api.v1.lfs_controller import get_lfs_service
+        from app.core.config import get_config
+        from app.services.lfs.lfs_storage import S3Storage
+
+        lfs = get_config().lfs
+        monkeypatch.setattr(lfs, "storage_backend", "s3")
+        monkeypatch.setattr(lfs, "s3_bucket", "unit-bucket")
+        monkeypatch.setattr(lfs, "s3_endpoint", "http://minio:9000")
+        monkeypatch.setattr(lfs, "s3_access_key", "ak")
+        monkeypatch.setattr(lfs, "s3_secret_key", "sk")
+        monkeypatch.setattr(lfs, "s3_region", "us-east-1")
+
+        repo_id = uuid.uuid4()
+        service = get_lfs_service(repo_id)
+        assert isinstance(service.storage, S3Storage)
+        assert service.storage.repo_id == repo_id
+        assert service.storage.bucket == "unit-bucket"
+        # 键带仓库维度：不同仓库的同 oid 互不可见
+        assert service.storage._get_key("a" * 64).startswith(f"lfs/{repo_id}/objects/")
+
+
 class TestS3KeyLayout:
     """S3 对象键布局（纯函数，不依赖 S3 服务）"""
 

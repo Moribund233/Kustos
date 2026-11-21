@@ -37,7 +37,11 @@ RUN sed -i \
     /etc/ssh/sshd_config
 
 EXPOSE 2222
-# 启动时生成 hook 运行时配置（应用回调端点 + 共享密钥），再拉起 sshd
-# umask 077 限 0600 落盘；chown git：pre/post-receive hook 以 git 用户执行
-# （sshd 登录身份），0600 root-only 会让 hook fail-closed 拒绝全部推送
-CMD ["sh", "-c", "(umask 077; { echo \"KUSTOS_GIT_HOOK_URL=\\\"${KUSTOS_APP_URL:-http://app:8000}/api/v1/git-internal\\\"\"; echo \"KUSTOS_GIT_HOOK_SECRET=\\\"${KUSTOS_GIT_HOOK_SECRET:-}\\\"\"; echo \"KUSTOS_GIT_HOOK_ROOT=\\\"/data/repositories\\\"\"; } > /opt/kustos/hooks/hook.conf && chown git:git /opt/kustos/hooks/hook.conf) && exec /usr/sbin/sshd -D -e"]
+# 启动时生成运行时配置后再拉起 sshd：
+# 1. hook.conf（应用回调端点 + 共享密钥），umask 077 限 0600 落盘；chown git：
+#    pre/post-receive hook 以 git 用户执行（sshd 登录身份），0600 root-only
+#    会让 hook fail-closed 拒绝全部推送；
+# 2. sshd.db（AuthorizedKeysCommand 的数据库 DSN）：sshd 执行
+#    AuthorizedKeysCommand 时不继承完整环境，故把 compose 注入的
+#    KUSTOS_DB_URL 落成 0600 文件供查询脚本读取，避免脚本内硬编码凭据。
+CMD ["sh", "-c", "(umask 077; { echo \"KUSTOS_GIT_HOOK_URL=\\\"${KUSTOS_APP_URL:-http://app:8000}/api/v1/git-internal\\\"\"; echo \"KUSTOS_GIT_HOOK_SECRET=\\\"${KUSTOS_GIT_HOOK_SECRET:-}\\\"\"; echo \"KUSTOS_GIT_HOOK_ROOT=\\\"/data/repositories\\\"\"; } > /opt/kustos/hooks/hook.conf && chown git:git /opt/kustos/hooks/hook.conf; printf '%s' \"${KUSTOS_DB_URL:-}\" > /opt/kustos/sshd.db && chown git:git /opt/kustos/sshd.db) && exec /usr/sbin/sshd -D -e"]

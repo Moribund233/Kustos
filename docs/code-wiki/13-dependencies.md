@@ -247,8 +247,8 @@ flowchart TB
 | 配置轮询 | 5s 窗口内多进程可能短暂不一致 | 热路径读取容忍；重启键明确提示 |
 | Agent 外部 LLM | 网络/配额/模型差异 | 超时、预算、审批、配额多重保护 |
 | 前端构建链 | 网关镜像依赖 `frontend/web` 的 pnpm 构建 | 构建失败时网关无法起镜像；前端改动需重建 gateway |
-| SSH 脚本硬编码 DSN | 凭据泄漏风险 | 改为 env 注入；轮换凭据 |
-| `git-shell-wrapper` eval | 命令注入面 | 改为白名单解析，不使用 eval |
+| AI/对象存储 SDK | `aioboto3` + `botocore` 为 LFS 的 S3 后端引入 | 仅 `lfs.storage_backend=s3` 时用到；`local` 后端不 import；清华 PyPI 镜像缺 aioboto3，`Dockerfile` 已用 `UV_EXTRA_INDEX_URL=https://pypi.org/simple` 兜底 |
+| 发行版镜像源 | `backend/Dockerfile` 与 `docker/dev/Dockerfile.backend` 默认把 `deb.debian.org` 换成清华源 | 镜像源不可用时 `apt-get update` 失败会回落到官方源再重试；`pip install uv` 的回落分支显式带 `-i` 指定源，否则 `PIP_INDEX_URL` 会让它继续打失效镜像 |
 
 ---
 

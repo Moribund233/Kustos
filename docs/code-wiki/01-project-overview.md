@@ -160,8 +160,9 @@ Kustos/
 | --- | --- |
 | 仅 PostgreSQL | `DatabaseSettings` 校验与 `parse_db_url` 均拒绝非 PostgreSQL；测试也要求真实 PG |
 | 前端在 `frontend/web` | 网关镜像构建上下文为 `frontend/web`（Node 22 + pnpm 11 容器内构建），未构建前端时 `gateway` 服务起不来 |
-| LFS S3 未实现 | `lfs.storage_backend=s3` 时 `lfs_controller` 返回 501；实际仅 local 存储 |
-| CI 状态检查为占位 | 平台暂无 CI 检查来源；`security.strict_status_checks=true` 时“零检查记录=未通过” |
+| LFS 双后端 | `lfs.storage_backend` 选 `local`（默认，`/data/lfs/<repo_id>/objects/…`）或 `s3`（MinIO/S3，对象键 `lfs/<repo_id>/objects/…`）；两者都按仓隔离 |
+| CI 状态检查来源 | `require_status_checks` 读 `build_status` 表：源分支 tip 的构建全 `success` 才通过，`pending/running/failure/error/cancelled` 阻断；零记录时默认放行，`security.strict_status_checks=true` 视为未通过 |
+| 检索索引 | `0007_search_vector_indexes` 建 `pg_trgm` GIN（`repo_search_chunks.content`，加速 `ILIKE '%q%'`）与 pgvector HNSW（`repo_search_embeddings.vector`，`vector_cosine_ops`） |
 | `config.toml` 已弃用 | 运行期只读环境变量 + `app_config`；`config.example.toml` 仅播种/文档 |
 | Redis 可选 | 多处组件在 Redis 不可用时降级（进程内广播、内联 Agent、关键词检索、presence 本进程视图） |
 | 多 worker | 生产默认 `uvicorn --workers 4`；跨进程一致性依赖 Redis / 数据库轮询 |

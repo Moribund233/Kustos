@@ -126,7 +126,7 @@ flowchart LR
 | `database` | `KUSTOS_DATABASE_` | url/pool_*/pg_* | 可写（url/is_stress_test 保护） |
 | `redis` | `KUSTOS_REDIS_` | url/namespace/pubsub_prefix/reconnect_cooldown | 不可写 |
 | `sentry` | `KUSTOS_SENTRY_` | dsn/traces_sample_rate/environment/release | 不可写 |
-| `lfs` | `KUSTOS_LFS_` | storage_backend/local_path/s3_*/max_upload_size/transfer_token_ttl_minutes | 不可写 |
+| `lfs` | `KUSTOS_LFS_` | storage_backend（`local`/`s3`）/local_path/s3_*/max_upload_size/transfer_token_ttl_minutes | 不可写 |
 | `search` | `KUSTOS_SEARCH_` | enabled/max_results/embedding_*/索引护栏/chunker 护栏 | 可写；热生效 |
 | `metrics` | `KUSTOS_METRICS_` | history_minutes/sample_interval_seconds/max_points | 不可写 |
 | `oauth` | `KUSTOS_OAUTH_` | github_*/gitlab_* | 不可写 |
@@ -134,7 +134,7 @@ flowchart LR
 | `realtime` | `KUSTOS_REALTIME_` | WS 心跳/消息上限/presence TTL/chat 长度 | 不可写；热生效 |
 | `webhook` | `KUSTOS_WEBHOOK_` | 并发/超时/重试/关闭等待 | 不可写 |
 | `collab` | `KUSTOS_COLLAB_` | 邀请默认/最长 TTL | 不可写；热生效 |
-| `git` | `KUSTOS_GIT_` | push_max_commits/线程池/存在性缓存 TTL | 不可写 |
+| `git` | `KUSTOS_GIT_` | push_max_commits/线程池/存在性缓存 TTL/tree_recursive_max_entries | 不可写 |
 
 **特殊直读环境变量**（不走节前缀）：
 

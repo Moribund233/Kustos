@@ -41,13 +41,7 @@ _SCAN_ROOT_FILES = ("main.py",)
 
 #: 死键白名单：(节, 字段) → 放行原因。接线完成后应清零。
 #: 仅放行「纯声明 / 校验 / 占位死键」——真行为读者应通过扫描而非白名单。
-_DEADKEY_ALLOW: dict[tuple[str, str], str] = {
-    ("lfs", "s3_access_key"): "占位死键：S3 后端未实现（lfs_controller 501），节整节不可写",
-    ("lfs", "s3_bucket"): "同上（占位死键）",
-    ("lfs", "s3_endpoint"): "同上（占位死键）",
-    ("lfs", "s3_region"): "同上（占位死键）",
-    ("lfs", "s3_secret_key"): "同上（占位死键）",
-}
+_DEADKEY_ALLOW: dict[tuple[str, str], str] = {}
 
 #: 常量扫描白名单：(文件, 常量名) → 放行原因（不走配置的固有值/协议值）。
 _CONST_ALLOW: dict[tuple[str, str], str] = {

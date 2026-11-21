@@ -18,6 +18,9 @@ Dockerfile.*  text eol=lf
 docker/git-hooks/pre-receive   text eol=lf
 docker/git-hooks/post-receive  text eol=lf
 docker/ssh/git-shell-wrapper   text eol=lf
+# AuthorizedKeysCommand 脚本同样在镜像内被执行：CRLF 会让
+# `#!/usr/bin/env python3\r` 找不到解释器，sshd 侧表现为"无授权键"
+docker/ssh/authorized_keys_query.py text eol=lf
 
 # 其余文本文件交由 Git 自动识别
 * text=auto
