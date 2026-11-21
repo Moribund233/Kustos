@@ -289,6 +289,9 @@ def test_set_debug_mode_writes_db_key(isolated_db_url, monkeypatch):
     finally:
         engine.dispose()
     monkeypatch.setenv("DATABASE_URL", url)
+    # 源链里 env 压制 db：测试栈若注入了 KUSTOS_APP_DEBUG，开关会如实报「被
+    # 环境变量钉死」而非落库。这里要验的是落库路径，先撤掉该环境变量。
+    monkeypatch.delenv("KUSTOS_APP_DEBUG", raising=False)
     reset_module_config_manager()
 
     try:
