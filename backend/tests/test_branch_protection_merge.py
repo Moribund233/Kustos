@@ -5,7 +5,9 @@
 - require_code_review：无 approve 拒绝合并；非作者 approve 后可合并；
 - 自我 approve 禁止（无论角色）：提交侧拒绝 + 既有自审记录不计数；
 - admin bypass 通道：非 owner/admin 拒绝；owner override 可合并并写 PR 活动流审计；
-- require_status_checks："无 CI 即通过"（默认）/ 严格模式（零检查记录拒绝）开关。
+- require_status_checks：按 ``build_status`` 表裁决源分支 tip 的构建——
+  全绿才通过，pending/running/failure/error/cancelled 阻断；零构建记录时默认
+  「无 CI 即通过」，``security.strict_status_checks=true`` 则视为未通过。
 """
 import os
 
@@ -247,3 +249,86 @@ async def test_status_checks_strict_mode_blocks(async_db, env, monkeypatch):
             async_db, env["repo"].id, 1, env["dev"].id
         )
     assert exc.value.error_code == "pr_merge_status_checks_failed"
+
+
+def _head_commit_of(env) -> str:
+    """PR 源分支当前 tip（与 evaluate_status_checks 的解析口径一致）"""
+    from app.utils.git_utils import get_repository_storage_path, resolve_ref_commit
+
+    path = get_repository_storage_path(env["repo"].path)
+    sha = resolve_ref_commit(path, env["pr"].source_branch)
+    assert sha, "feature 分支应存在"
+    return sha
+
+
+async def _add_build(db, env, status: str):
+    from app.models.build_status import BuildStatus
+
+    build = BuildStatus(
+        repo_id=env["repo"].id,
+        branch=env["pr"].source_branch,
+        commit_sha=_head_commit_of(env),
+        status=status,
+        triggered_by=env["author"].id,
+    )
+    db.add(build)
+    await db.commit()
+    return build
+
+
+@pytest.mark.asyncio
+async def test_status_checks_pass_on_success_build(async_db, env):
+    """有构建记录且为 success → 检查通过，可合并"""
+    await branch_service.protect_branch(
+        env["repo"].id, "main", {"require_status_checks": True}, async_db
+    )
+    await _add_build(async_db, env, "success")
+
+    result = await pull_request_service.merge_pull_request(
+        async_db, env["repo"].id, 1, env["dev"].id
+    )
+    assert result["status"] == "merged"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["pending", "running", "failure", "error", "cancelled"])
+async def test_status_checks_block_on_unfinished_or_failed_build(async_db, env, status):
+    """非 success 的构建一律阻断合并（严格模式与否都阻断）"""
+    from app.core.config import get_config
+
+    await branch_service.protect_branch(
+        env["repo"].id, "main", {"require_status_checks": True}, async_db
+    )
+    await _add_build(async_db, env, status)
+
+    # 非严格模式也不例外：有构建记录就必须全绿
+    assert get_config().security.strict_status_checks is False
+    with pytest.raises(ValidationException) as exc:
+        await pull_request_service.merge_pull_request(
+            async_db, env["repo"].id, 1, env["dev"].id
+        )
+    assert exc.value.error_code == "pr_merge_status_checks_failed"
+
+
+@pytest.mark.asyncio
+async def test_status_checks_ignore_builds_of_other_commits(async_db, env):
+    """只看源分支 tip 的构建：其它 commit 的 success 不能代替本提交的检查"""
+    from app.models.build_status import BuildStatus
+
+    await branch_service.protect_branch(
+        env["repo"].id, "main", {"require_status_checks": True}, async_db
+    )
+    async_db.add(BuildStatus(
+        repo_id=env["repo"].id,
+        branch=env["pr"].source_branch,
+        commit_sha="0" * 40,
+        status="success",
+        triggered_by=env["author"].id,
+    ))
+    await async_db.commit()
+
+    # 本提交无构建记录 → 默认（非严格）"无 CI 即通过"
+    result = await pull_request_service.merge_pull_request(
+        async_db, env["repo"].id, 1, env["dev"].id
+    )
+    assert result["status"] == "merged"

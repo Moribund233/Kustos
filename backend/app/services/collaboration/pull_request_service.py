@@ -13,6 +13,7 @@ import uuid
 from sqlalchemy import select
 
 from app.models import (
+    BuildStatus,
     PRReview,
     PRReviewRequest,
     PRComment,
@@ -30,7 +31,12 @@ from app.utils.response_builder import (
     build_pagination_response
 )
 from app.utils.db_utils import paginate, get_next_sequence_number, get_pull_request_or_404
-from app.utils.git_utils import GitService, get_repository_storage_path
+from app.utils.git_utils import (
+    GitService,
+    get_repository_path,
+    get_repository_storage_path,
+    resolve_ref_commit,
+)
 from app.services.integration.build_service import BuildService
 from app.services.search.search_service import SearchService
 from app.services.repository.activity_service import try_record_activity
@@ -466,17 +472,46 @@ async def evaluate_status_checks(db: AsyncSession, pr) -> bool:
     """
     require_status_checks 统一裁决入口。
 
-    当前平台无 CI 系统产出检查记录 → **"无 CI 即通过"**（空实现）。
-    提供开关 ``security.strict_status_checks``：开启后"零检查记录"视为未通过，
-    供后续 CI 接入前的严格演练使用；CI 接入后在此挂接检查来源。
+    检查来源 = 平台自有的 ``build_status`` 表：push 与 PR merge 都会按
+    (repo, branch, commit) 建 pending build，外部 CI runner 通过
+    ``PATCH /repositories/{repo_id}/builds/{build_id}`` 回写状态。裁决口径：
+
+    - 取 PR 源分支当前 tip（与 diff/merge 同一解析口径），只看该 commit 的构建；
+    - 有构建记录：**全部** success 才算通过（pending/running/failure/error/
+      cancelled 一律未通过，任一失败即阻断）；
+    - 无构建记录：默认「无 CI 即通过」；``security.strict_status_checks=true``
+      时零记录视为未通过（未接入 CI 的仓库在严格模式下不能合并）。
+
+    Raises:
+        无：解析源分支失败按「无记录」处理，不会把 PR 卡死在异常上。
     """
     from app.core.config import get_config
 
     strict = bool(getattr(get_config().security, "strict_status_checks", False))
-    if not strict:
-        return True
-    # 严格模式：当前无检查来源，零检查记录 = 未通过
-    return False
+
+    try:
+        repo_path = await get_repository_path(db, pr.repository_id)
+        head_commit = await asyncio.to_thread(
+            resolve_ref_commit, repo_path, pr.source_branch
+        )
+    except Exception as exc:  # 仓库不可读/分支已删 → 按无记录处理
+        logger.warning("Status checks: cannot resolve head of %s: %s", pr.source_branch, exc)
+        head_commit = None
+
+    if not head_commit:
+        return not strict
+
+    result = await db.execute(
+        select(BuildStatus.status).where(
+            BuildStatus.repo_id == pr.repository_id,
+            BuildStatus.commit_sha == head_commit,
+        )
+    )
+    statuses = [row[0] for row in result.all()]
+    if not statuses:
+        # 零检查记录：默认放行，严格模式视为未通过
+        return not strict
+    return all(status == "success" for status in statuses)
 
 
 async def enforce_merge_protection(

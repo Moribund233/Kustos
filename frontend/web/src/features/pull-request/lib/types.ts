@@ -86,6 +86,8 @@ export interface PrDiffResponse {
   diff?: string | null;
   files?: PrDiffFile[];
   stats?: PrDiffStats;
+  /** 源分支 tip：状态检查按该 commit 查 build_status。 */
+  head_commit?: string | null;
 }
 
 /** 评审请求（GET /reviewers，state 由已提交评审推导：pending/approved/changes_requested）。 */
@@ -120,6 +122,14 @@ export interface BranchRow {
   is_protected: boolean;
   require_code_review: boolean;
   require_status_checks: boolean;
+}
+
+/** 构建记录（GET /builds 的列表项，只取源分支 tip 那个 commit）。 */
+export interface PrBuildRow {
+  id: string;
+  branch: string;
+  commit_sha: string;
+  status: string;
 }
 
 /** 仓库成员（GET /members 的列表项，评审邀请用）。 */

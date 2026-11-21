@@ -33,6 +33,7 @@ import { toDiffPayload } from "../lib/diff";
 import type {
   BranchRow,
   MergeCond,
+  PrBuildRow,
   PrDetail,
   PrDiffResponse,
   PrLinkedIssue,
@@ -264,6 +265,24 @@ export function PullPage() {
     () => (branchesQuery.data ?? []).find((row) => row.name === pr?.target_branch) ?? null,
     [branchesQuery.data, pr],
   );
+  // 源分支 tip 的构建记录：状态检查按 (repo, commit_sha) 裁决，只取同一 commit
+  const headCommit = diffQuery.data?.head_commit ?? null;
+  const buildsQuery = useApiQuery<PrBuildRow[]>({
+    queryKey: ["pull-request-builds", repoId, pr?.source_branch],
+    enabled: !!repoId && !!protection?.require_status_checks && !!pr?.source_branch,
+    queryFn: async () => {
+      if (!repoId || !pr) throw new Error(i18n.t("pullRequest.noRepo"));
+      const res = await api.GET("/api/v1/repositories/{repo_id}/builds", {
+        params: {
+          path: { repo_id: repoId },
+          query: { branch: pr.source_branch, limit: 50 },
+        },
+      });
+      assertOk(res);
+      return (Array.isArray(res.data) ? res.data : []) as PrBuildRow[];
+    },
+  });
+
   const mergeConditions = useMemo<MergeCond[]>(() => {
     const conditions: MergeCond[] = [];
     if (protection?.require_code_review) {
@@ -274,13 +293,22 @@ export function PullPage() {
             : i18n.t("pullRequest.awaitingOne"),
       });
     }
-    // shortcut: 后端 strict_status_checks 开关无接口可读，这里按「无 CI 即通过」渲染；
-    // 真正裁决以服务端合并请求为准，失败 detail 会经 toast 展示
+    // 与后端 evaluate_status_checks 同口径：该 commit 的构建全 success 才通过；
+    // 零记录时按「无 CI 即通过」渲染（严格模式由服务端裁决，失败 detail 走 toast）
     if (protection?.require_status_checks) {
-      conditions.push({ done: true, label: i18n.t("pullRequest.checksPassed") });
+      const buildStatuses = (buildsQuery.data ?? [])
+        .filter((build) => !!headCommit && build.commit_sha === headCommit)
+        .map((build) => build.status);
+      const checksDone = buildStatuses.every((status) => status === "success");
+      conditions.push({
+        done: checksDone,
+        label: checksDone
+          ? i18n.t("pullRequest.checksPassed")
+          : i18n.t("pullRequest.checksPending"),
+      });
     }
     return conditions;
-  }, [protection, hasApproval]);
+  }, [protection, hasApproval, buildsQuery.data, headCommit]);
   const mergeBlocked = !pr || pr.status !== "open" || mergeConditions.some((cond) => !cond.done);
 
   const invalidatePr = () => {
@@ -469,7 +497,7 @@ export function PullPage() {
         </div>
       </header>
 
-      {/* 页签（检查/CI 无后端数据源，页签隐藏待 CI/builds 对接） */}
+      {/* 页签（构建记录已用于合并条件；独立的「检查」页签尚未实现，故不出现） */}
       <nav className="border-edge-2 mb-[18px] flex items-end gap-5 border-b" role="tablist" aria-label="Pull Request">
         <TabButton
           active={tab === "conversation"}

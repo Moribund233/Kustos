@@ -262,7 +262,7 @@ class SecuritySettings(SectionSettings):
     algorithm: str = Field(default="HS256", description="JWT加密算法")
     strict_status_checks: bool = Field(
         default=False,
-        description="require_status_checks 严格模式：无任何检查记录视为未通过（当前无 CI 检查来源，默认'无 CI 即通过'）"
+        description="require_status_checks 严格模式：PR 源分支 tip 无任何 build_status 记录时视为未通过（默认『无记录即通过』）"
     )
     oauth_state_ttl_seconds: int = Field(default=600, ge=1, description="OAuth state 临时存储 TTL（秒，默认 10 分钟）")
     refresh_rotation_grace_seconds: int = Field(

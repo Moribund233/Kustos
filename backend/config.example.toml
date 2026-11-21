@@ -83,6 +83,23 @@ avatar_max_size = 5242880
 # 发行附件大小上限（字节，默认 50MB）
 release_asset_max_size = 52428800
 
+[lfs]
+# 存储后端: local（本地卷） | s3（S3/MinIO）
+storage_backend = "local"
+# 本地后端根目录（对象按 {root}/{repo_id}/objects/ab/cd/{oid} 落盘）
+local_path = "/data/lfs"
+# S3 后端参数（storage_backend = "s3" 时生效）
+s3_bucket = "kustos-lfs"
+s3_endpoint = "http://minio:9000"
+# 凭据建议用环境变量注入（KUSTOS_LFS_S3_ACCESS_KEY / KUSTOS_LFS_S3_SECRET_KEY）
+s3_access_key = ""
+s3_secret_key = ""
+s3_region = "us-east-1"
+# 单对象上传上限（字节，默认 5GB）
+max_upload_size = 5368709120
+# transfer token 有效期（分钟，用户凭证仅在 batch 入口换取）
+transfer_token_ttl_minutes = 5
+
 [security]
 # JWT 密钥由环境变量 KUSTOS_SECURITY_SECRET_KEY 注入，不写入配置文件
 # 访问令牌过期时间（分钟）
@@ -91,7 +108,8 @@ access_token_expire_minutes = 30
 refresh_token_expire_days = 7
 # JWT 加密算法
 algorithm = "HS256"
-# require_status_checks 严格模式（默认 false = "无 CI 即通过"；开启后零检查记录视为未通过）
+# require_status_checks 严格模式（默认 false：源分支 tip 无 build_status 记录即通过；
+# 开启后零记录视为未通过。有记录时一律要求全绿，与本开关无关）
 strict_status_checks = false
 # OAuth state 临时存储 TTL（秒，默认 10 分钟）
 oauth_state_ttl_seconds = 600
@@ -224,6 +242,8 @@ record_keep_hours = 24
 push_max_commits = 200
 git_thread_pool_workers = 4
 repo_exists_cache_ttl_seconds = 30
+# 递归列目录（get_tree_recursive）最多返回的条目数，超出即截断
+tree_recursive_max_entries = 20000
 
 # 限流配置已移至 Nginx（参见 docker/nginx/nginx.conf）
 # Python 端不再处理速率限制
