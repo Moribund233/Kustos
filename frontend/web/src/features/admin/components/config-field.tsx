@@ -25,6 +25,19 @@ const BOOL_FIELDS = new Set(["enabled", "triggers_enabled", "embedding_enabled"]
 /** 用下拉渲染的枚举字段。 */
 const SELECT_FIELDS = new Set(["provider"]);
 
+/**
+ * 当前值是否在下拉候选项里。
+ *
+ * 上游 `/models` 返回的列表随时会变（模型下线、目录兜底与远端结果不一致），
+ * 已保存的模型名可能不在候选里。此时若仍渲染成 Select，Radix 找不到匹配项
+ * 就显示空白——输入框看起来被清空了，用户会以为配置丢了。落回文本框反而
+ * 能看见原值并继续编辑。
+ */
+function valuesInOptions(value: string, options: readonly string[]): boolean {
+  return options.includes(value);
+}
+
+
 export interface ConfigFieldProps {
   name: string;
   value: string;
@@ -88,10 +101,12 @@ export function ConfigField({
             ))}
           </SelectContent>
         </Select>
-      ) : name === "model" && modelOptions.length ? (
+      ) : name === "model" &&
+        modelOptions.length &&
+        (value === "" || valuesInOptions(value, modelOptions)) ? (
         <Select value={value} onValueChange={onChange}>
           <SelectTrigger size="sm" className="border-edge-2 bg-ink-900/60 h-8 w-full font-mono text-xs">
-            <SelectValue />
+            <SelectValue placeholder={t("admin.cfgPickModel")} />
           </SelectTrigger>
           <SelectContent>
             {modelOptions.slice(0, 50).map((id) => (

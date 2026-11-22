@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { SkeletonRows } from "@/components/kit/skeletons";
 
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import {
   ConfigField,
 } from "@/features/admin/components/config-field";
@@ -17,6 +18,11 @@ import {
   coerceConfigInput,
   toConfigDraft,
 } from "@/features/admin/components/config-values";
+import {
+  findProvider,
+  providerDefaults,
+  toProviderOptions,
+} from "@/features/admin/components/provider-defaults";
 import {
   fetchAgentConfig,
   fetchAgentModels,
@@ -124,15 +130,52 @@ export function AgentConfigPanel() {
 
   const pendingCount = Object.keys(patch).length + (apiKey ? 1 : 0) + (clearKey ? 1 : 0);
 
+  /**
+   * 模型发现按**草稿**取值，不按已保存配置。
+   *
+   * 早期版本用 `config.provider` / `config.base_url` 作 query key：切换 provider
+   * 只改了草稿，查询键不变，于是既不会重新拉取、也不会带上新端点——用户看到
+   * 的永远是该保存值下的模型列表（表现为"选了 MiMo 但模型没加载"）。
+   * 草稿值经 400ms 去抖，避免逐字符打字就把上游 /models 打满。
+   */
+  const draftProvider = draft.provider ?? String(config.provider ?? "");
+  const draftBaseUrl = draft.base_url ?? String(config.base_url ?? "");
+  const debouncedBaseUrl = useDebouncedValue(draftBaseUrl, 400);
+
   const modelsQuery = useApiQuery({
-    queryKey: ["admin", "agent", "models", config.provider, config.base_url],
+    queryKey: ["admin", "agent", "models", draftProvider, debouncedBaseUrl],
     queryFn: () =>
       fetchAgentModels({
-        provider: String(config.provider ?? ""),
-        baseUrl: String(config.base_url ?? ""),
+        provider: draftProvider,
+        // 空串会被后端当作"显式传入"，传 undefined 让它回落到目录/当前配置
+        baseUrl: debouncedBaseUrl.trim() || undefined,
       }),
-    enabled: Boolean(configQuery.data) && Boolean(config.provider),
+    enabled: Boolean(configQuery.data) && Boolean(draftProvider),
   });
+
+  /**
+   * provider 切换：连带把 base_url / model 拉齐。
+   *
+   * 只改 provider 字段会留下上一家的端点，提交后请求打到错误地址。规则见
+   * `provider-defaults.ts`（自托管端点保留手填地址，已填的有效模型不覆盖）。
+   */
+  const onProviderChange = (next: string) => {
+    setDraft((prev) => {
+      const merged: Draft = { ...prev, provider: next };
+      const entry = findProvider(providersQuery.data ?? [], next);
+      if (!entry) return merged;
+      const defaults = providerDefaults(
+        entry,
+        { base_url: merged.base_url, model: merged.model },
+        providersQuery.data ?? [],
+      );
+      if (defaults.base_url !== undefined) merged.base_url = defaults.base_url;
+      if (defaults.model !== undefined) merged.model = defaults.model;
+      return merged;
+    });
+    // 换了供应商，上一次的探测结论不再适用
+    setProbe(null);
+  };
 
   const saveMutation = useApiMutation(
     async () => {
@@ -185,9 +228,10 @@ export function AgentConfigPanel() {
   const probeMutation = useApiMutation<AgentProbeResult, void>(
     async () =>
       probeAgentConnection({
-        provider: String(config.provider ?? "") || undefined,
-        baseUrl: String(config.base_url ?? "") || undefined,
-        model: String(config.model ?? "") || undefined,
+        // 用草稿值探测：切换供应商后先验证再保存，否则测的是上一次的端点
+        provider: draftProvider.trim() || undefined,
+        baseUrl: debouncedBaseUrl.trim() || undefined,
+        model: (draft.model ?? "").trim() || undefined,
       }),
     {
       onSuccess: (result) => {
@@ -218,7 +262,6 @@ export function AgentConfigPanel() {
   const keyState = meta.key_state;
   const editable = new Set(meta.editable_keys);
   const restartKeys = new Set(meta.restart_keys);
-  const providers = providersQuery.data ?? [];
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -260,9 +303,11 @@ export function AgentConfigPanel() {
               source={meta.source[key]}
               editable={editable.has(key)}
               restart={restartKeys.has(key)}
-              providers={providers.map((item) => ({ id: item.id, label: item.label }))}
+              providers={toProviderOptions(providersQuery.data ?? [])}
               modelOptions={modelsQuery.data?.models ?? []}
-              onChange={(next) => setDraft((prev) => ({ ...prev, [key]: next }))}
+              onChange={(next) =>
+                key === "provider" ? onProviderChange(next) : setDraft((prev) => ({ ...prev, [key]: next }))
+              }
             />
           ))}
         </div>
