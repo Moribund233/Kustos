@@ -352,6 +352,10 @@ ERROR_MESSAGES: dict[str, dict[str, str]] = {
         LOCALE_ZH: "Agent 配置校验失败（键不在可写白名单或值超出约束）",
         LOCALE_EN: "Agent configuration validation failed (key not writable or value out of range)",
     },
+    "agent_key_invalid": {
+        LOCALE_ZH: "密钥形态非法（需可打印 ASCII，不含空格与换行），未向上游发起请求",
+        LOCALE_EN: "API key has an invalid shape (printable ASCII, no whitespace); upstream was not called",
+    },
 
     "repository_not_found_on_disk": {
         LOCALE_ZH: "仓库物理目录不存在",

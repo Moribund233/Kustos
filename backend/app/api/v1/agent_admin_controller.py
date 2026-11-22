@@ -34,6 +34,14 @@ class TestConnectionRequest(BaseModel):
     )
     provider: Optional[str] = Field(default=None, description="目录 provider id（可选）")
     model: Optional[str] = Field(default=None, description="探活模型；缺省取 agent.model")
+    api_key: Optional[str] = Field(
+        default=None,
+        max_length=4096,
+        description=(
+            "一次性探测密钥（仅本次请求在内存使用，不落库）——"
+            "用于保存前验证用户刚填入但尚未保存的 key"
+        ),
+    )
 
 
 class AgentConfigPutRequest(BaseModel):
@@ -167,11 +175,17 @@ async def test_agent_connection_endpoint(
     连通性结果软失败（``200 + ok=false + error_code``，前端内联渲染）；
     仅输入非法（base_url 形态 / 未知 provider）返回 400。
 
+    传 ``api_key`` 时用它替代 env/DB 解析出的密钥探活（不落库、不进日志），
+    使前端能在**保存前**校验刚填入的 key——否则探的永远是库里那条旧密钥。
+
     Returns:
         dict: ``{ok, base_url, model, latency_ms, checked_at, source?, error_code?, error?}``
     """
     return await get_agent_admin_service().test_connection(
-        base_url=payload.base_url, provider=payload.provider, model=payload.model
+        base_url=payload.base_url,
+        provider=payload.provider,
+        model=payload.model,
+        api_key=payload.api_key,
     )
 
 

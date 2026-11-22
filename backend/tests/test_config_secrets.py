@@ -279,6 +279,61 @@ class TestAgentKeyApi:
         code = body.get("error", {}).get("error_code") or body.get("error_code")
         assert code == "agent_config_invalid"
 
+    @pytest.mark.parametrize(
+        "bad_key",
+        [
+            "Agent还没有配置，但我手动配置时发现一个问题",
+            "sk-abc def",
+            "sk-abc\ndef",
+            "sk-abc\tdef",
+            "\u0000sk",
+        ],
+        ids=["中文句子", "空格", "换行", "制表", "控制字符"],
+    )
+    def test_non_ascii_api_key_rejected(
+        self, test_client, admin_headers, bad_key, monkeypatch
+    ):
+        """密钥只接受可打印 ASCII。
+
+        这组用例守的是一次真实故障：密钥框里被存进了一句中文需求描述，
+        保存与配置视图都"成功"，直到真正发起对话时 httpx 编码 ``Authorization``
+        头才抛 ``UnicodeEncodeError``（HTTP 头只接受 latin-1）——报错信息与
+        「密钥有问题」毫无关联，排查成本极高。
+        """
+        monkeypatch.delenv("KUSTOS_AGENT_API_KEY", raising=False)
+        resp = test_client.get("/api/app/agent/config", headers=admin_headers)
+        version = resp.json()["meta"]["version"]
+        resp = test_client.put(
+            "/api/app/agent/config",
+            json={"values": {}, "version": version, "api_key": bad_key},
+            headers=admin_headers,
+        )
+        assert resp.status_code == 422, resp.text
+        body = resp.json()
+        code = body.get("error", {}).get("error_code") or body.get("error_code")
+        assert code == "agent_config_invalid"
+        # 拒绝时不落库：key 状态仍是未配置
+        status = test_client.get(
+            "/api/app/agent/key-status", headers=admin_headers
+        ).json()
+        assert status["configured"] is False
+        assert get_secret("agent", "api_key") is None
+
+    def test_api_key_surrounding_whitespace_trimmed(
+        self, test_client, admin_headers, monkeypatch
+    ):
+        """首尾空白来自复制粘贴，落库前 trim；中间的可打印字符保留。"""
+        monkeypatch.delenv("KUSTOS_AGENT_API_KEY", raising=False)
+        resp = test_client.get("/api/app/agent/config", headers=admin_headers)
+        version = resp.json()["meta"]["version"]
+        resp = test_client.put(
+            "/api/app/agent/config",
+            json={"values": {}, "version": version, "api_key": "  sk-trim-me\n"},
+            headers=admin_headers,
+        )
+        assert resp.status_code == 200, resp.text
+        assert get_secret("agent", "api_key") == "sk-trim-me"
+
     def test_api_key_write_requires_admin(self):
         """密钥写入 admin-only：debug 态的 danger 权限不足以换 key"""
         with pytest.raises(AuthorizationException) as exc:

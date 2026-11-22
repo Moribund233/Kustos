@@ -60,6 +60,45 @@ class _UpstreamAuthRejected(RuntimeError):
     """上游返回 401/403：key 已注入但被拒绝（区别于「没注入」）"""
 
 
+#: 密钥允许的字符区间（可打印 ASCII，不含空格/制表/换行/控制字符）
+_KEY_CHAR_RANGE = range(0x21, 0x7F)
+
+
+def _validate_api_key(raw: str) -> str:
+    """校验并归一化待写入的 API 密钥明文。
+
+    密钥最终要进 ``Authorization: Bearer <key>`` 请求头，而 HTTP 头只接受
+    latin-1：一旦落库的是中文（例如把需求描述粘进了密钥框），每次调用都会在
+    构造请求头时抛 ``UnicodeEncodeError``，且报错信息对用户完全无从对照。
+    写入时挡住比失败时猜谜便宜得多。
+
+    空白的首尾（常来自复制粘贴的换行）被 trim 掉；区间内既排除空白也排除
+    控制字符，避免把不可见字符写进密文却在实际鉴权时莫名失败。
+
+    Raises:
+        HttpStatusException: 422 ``agent_config_invalid``（错误信息不含 key 本身）
+    """
+    key = raw.strip()
+    if not key:
+        raise HttpStatusException(
+            status_code=422,
+            detail="API key 不能为空",
+            error_code="agent_config_invalid",
+        )
+    bad = sorted({ch for ch in key if ord(ch) not in _KEY_CHAR_RANGE})
+    if bad:
+        # 只报种类数，不回显 key 片段（它可能就是真正的凭证）
+        raise HttpStatusException(
+            status_code=422,
+            detail=(
+                "API key 含不可用字符（仅接受可打印 ASCII，不含空格与换行），"
+                f"共 {len(bad)} 种"
+            ),
+            error_code="agent_config_invalid",
+        )
+    return key
+
+
 def get_agent_admin_service() -> "AgentAdminService":
     return _service
 
@@ -144,7 +183,9 @@ class AgentAdminService:
         运行态不变；写入进程立即生效，其余进程 ≤5s TTL 轮询收敛。
 
         API key 走**同事务密文落库**（``config_secrets``，AES-GCM + AAD），
-        与配置写入原子提交；明文不进表、不进日志、不回响应。
+        与配置写入原子提交；明文不进表、不进日志、不回响应。写入前按
+        ``_validate_api_key`` 校验形态（仅可打印 ASCII），避免把非密钥文本
+        存进库、直到真正调用时才在请求头编码处炸开。
 
         Args:
             values: 部分更新（只覆盖提交的键，同节其余键保留）
@@ -179,16 +220,17 @@ class AgentAdminService:
                 detail="api_key 与 clear_api_key 不能同时提交",
                 error_code="agent_config_invalid",
             )
-        secrets: Optional[Dict[str, Dict[str, Optional[str]]]] = None
-        if clear_api_key:
-            secrets = {"agent": {"api_key": None}}
-        elif api_key:
-            secrets = {"agent": {"api_key": api_key}}
-        if secrets and not is_admin:
+        # 先鉴权再校验形态：非管理员不该从 422/403 的差异里探出密钥格式规则
+        if (api_key or clear_api_key) and not is_admin:
             raise AuthorizationException(
                 detail="修改 API key 需要管理员权限",
                 error_code="app_admin_required",
             )
+        secrets: Optional[Dict[str, Dict[str, Optional[str]]]] = None
+        if clear_api_key:
+            secrets = {"agent": {"api_key": None}}
+        elif api_key:
+            secrets = {"agent": {"api_key": _validate_api_key(api_key)}}
 
         submitted = dict(values or {})
         unknown = sorted(k for k in submitted if k not in EDITABLE_KEYS)
@@ -604,6 +646,7 @@ class AgentAdminService:
         base_url: Optional[str] = None,
         provider: Optional[str] = None,
         model: Optional[str] = None,
+        api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """``POST /api/app/agent/test-connection`` 响应。
 
@@ -612,6 +655,9 @@ class AgentAdminService:
         连通性结果一律**软失败**（200 + ``ok=false`` + ``error_code``，
         便于前端内联渲染徽标）；仅输入非法（base_url 形态 / 未知 provider）
         抛 400。不回显 Authorization / 上游响应体原文。
+
+        传 ``api_key`` 时以它替代 env/DB 解析结果（保存前校验刚填入的密钥；
+        仅本次请求在内存使用，不落库）。
         """
         entry, target = self._resolve_target(provider, base_url)
         cfg = get_config().agent
@@ -631,7 +677,19 @@ class AgentAdminService:
             return out
 
         requires_key = entry.requires_key if entry else True
-        hit = self.resolve_api_key(entry)
+        one_shot = (api_key or "").strip()
+        if one_shot:
+            # 显式传入优先于源链：保存前探的是用户刚填入、尚未落库的密钥
+            try:
+                one_shot = _validate_api_key(one_shot)
+            except HttpStatusException as exc:
+                # 形态非法不必打上游：软失败，让前端就地提示
+                return _result(
+                    False, error_code="agent_key_invalid", error=exc.detail
+                )
+            hit: Optional[Tuple[str, str]] = ("request", one_shot)
+        else:
+            hit = self.resolve_api_key(entry)
         if requires_key and hit is None:
             candidates = ", ".join(self._key_candidates(cfg, entry))
             return _result(

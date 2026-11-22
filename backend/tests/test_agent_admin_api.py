@@ -368,6 +368,52 @@ class TestTestConnection:
         assert resp.status_code == 400
         assert _err(resp)["error_code"] == "agent_provider_not_found"
 
+    def test_one_shot_key_overrides_stored_key(
+        self, test_client, admin_headers, monkeypatch
+    ):
+        """保存前探测：显式传入的 api_key 优先于库内旧密钥"""
+        _clear_keys(monkeypatch)
+        monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-stored")
+        _fake_models_ok.calls.clear()
+        monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
+        data = test_client.post(
+            "/api/app/agent/test-connection",
+            json={"provider": "openai", "api_key": "sk-just-typed"},
+            headers=admin_headers,
+        ).json()
+        assert data["ok"] is True
+        assert _fake_models_ok.calls[-1][1] == "sk-just-typed"
+        assert "sk-just-typed" not in str(data)
+
+    def test_one_shot_key_works_without_any_stored_key(
+        self, test_client, admin_headers, monkeypatch
+    ):
+        """从未配置过密钥时也能先探一次（否则保存前无法验证）"""
+        _clear_keys(monkeypatch)
+        monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
+        data = test_client.post(
+            "/api/app/agent/test-connection",
+            json={"provider": "openai", "api_key": "sk-brand-new"},
+            headers=admin_headers,
+        ).json()
+        assert data["ok"] is True
+
+    def test_one_shot_key_with_non_ascii_soft_failure(
+        self, test_client, admin_headers, monkeypatch
+    ):
+        """形态非法不必打上游：软失败 + agent_key_invalid（前端就地拦保存）"""
+        _clear_keys(monkeypatch)
+        _fake_models_ok.calls.clear()
+        monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
+        data = test_client.post(
+            "/api/app/agent/test-connection",
+            json={"provider": "openai", "api_key": "Agent还没有配置"},
+            headers=admin_headers,
+        ).json()
+        assert data["ok"] is False
+        assert data["error_code"] == "agent_key_invalid"
+        assert not _fake_models_ok.calls
+
 
 class TestAgentConfigView:
     def test_shape_and_meta(self, test_client, admin_headers):
