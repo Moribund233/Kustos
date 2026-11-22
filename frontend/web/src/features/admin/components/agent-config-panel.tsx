@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -11,6 +11,8 @@ import { SkeletonRows } from "@/components/kit/skeletons";
 
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { keyUpdatePendingCount, resolveKeyUpdate } from "@/features/admin/components/key-update";
+import { blocksSave, verificationMessage } from "@/features/admin/components/key-verification";
 import {
   ConfigField,
 } from "@/features/admin/components/config-field";
@@ -128,7 +130,9 @@ export function AgentConfigPanel() {
     return out;
   }, [draft, config, configQuery.data]);
 
-  const pendingCount = Object.keys(patch).length + (apiKey ? 1 : 0) + (clearKey ? 1 : 0);
+  const pendingCount =
+    Object.keys(patch).length +
+    keyUpdatePendingCount(apiKey, clearKey);
 
   /**
    * 模型发现按**草稿**取值，不按已保存配置。
@@ -180,11 +184,12 @@ export function AgentConfigPanel() {
   const saveMutation = useApiMutation(
     async () => {
       if (!meta) throw new Error(t("admin.agentNotLoaded"));
+      const keyUpdate = resolveKeyUpdate(apiKey, clearKey);
       return saveAgentConfig({
         values: patch,
         version: meta.version,
-        apiKey: apiKey || undefined,
-        clearApiKey: clearKey,
+        apiKey: keyUpdate.apiKey,
+        clearApiKey: keyUpdate.clearApiKey,
       });
     },
     {
@@ -232,6 +237,8 @@ export function AgentConfigPanel() {
         provider: draftProvider.trim() || undefined,
         baseUrl: debouncedBaseUrl.trim() || undefined,
         model: (draft.model ?? "").trim() || undefined,
+        // 已填未保存的密钥：探它而不是库里那条旧密钥
+        apiKey: apiKey.trim() || undefined,
       }),
     {
       onSuccess: (result) => {
@@ -242,6 +249,81 @@ export function AgentConfigPanel() {
       onError: (error) => toast.error(error.message),
     },
   );
+
+  /**
+   * 填入密钥后自动探一次，把「存得进但用不了」挡在保存之前。
+   *
+   * 形态校验只能挡掉中文句子这类明显异物；抄错一位、粘漏一段同样能存进
+   * `config_secrets`，要到发起对话才暴露。所以输完（去抖 800ms）就拿这个
+   * 未落库的密钥真实打一次上游，结果只用来提示、不写库。
+   */
+  const [keyProbe, setKeyProbe] = useState<
+    { status: "checking" | "ok" | "fail"; result?: AgentProbeResult } | null
+  >(null);
+  const debouncedApiKey = useDebouncedValue(apiKey.trim(), 800);
+  // 同一个 key 在不同供应商下结论可能相反，去重键要带上端点
+  const probeKey = `${draftProvider}|${debouncedBaseUrl}|${debouncedApiKey}`;
+  const probedKeyRef = useRef("");
+
+  useEffect(() => {
+    if (!debouncedApiKey) {
+      setKeyProbe(null);
+      probedKeyRef.current = "";
+      return;
+    }
+    // 同一组（端点 + 密钥）不重复探：保存失败重渲染、改无关字段都会重跑 effect
+    if (probedKeyRef.current === probeKey) return;
+    probedKeyRef.current = probeKey;
+    let alive = true;
+    setKeyProbe({ status: "checking" });
+    probeAgentConnection({
+      provider: draftProvider.trim() || undefined,
+      baseUrl: debouncedBaseUrl.trim() || undefined,
+      model: (draft.model ?? "").trim() || undefined,
+      apiKey: debouncedApiKey,
+    })
+      .then((result) => {
+        if (alive) setKeyProbe({ status: result.ok ? "ok" : "fail", result });
+      })
+      .catch(() => {
+        // 探测本身失败不阻断保存：网络抖动不该让配置无法提交
+        if (alive) {
+          probedKeyRef.current = "";
+          setKeyProbe(null);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+    // probeKey 已折叠 provider/baseUrl/密钥三者
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [probeKey]);
+
+  /** 密钥被上游明确拒绝（401/403）或形态非法时阻止保存：这两种结论确定无疑 */
+  const keyRejected = keyProbe?.status === "fail" && blocksSave(keyProbe.result?.error_code);
+
+  /**
+   * 密钥区的一行结论。三态：探测中 / 可用 / 不可用，其中「不可用」再分
+   * 确定拒绝（红）与探不通（琥珀）——后者不拦保存，只提示。
+   */
+  const keyProbeNote = ((): { tone: string; text: string } | null => {
+    if (!keyProbe) return null;
+    if (keyProbe.status === "checking") {
+      return { tone: "text-faint", text: t("admin.agentKeyChecking") };
+    }
+    const verdict = verificationMessage(keyProbe.result);
+    if (verdict?.tone === "ok") {
+      return {
+        tone: "text-sage",
+        text: t("admin.agentKeyVerified", { ms: keyProbe.result?.latency_ms ?? "—" }),
+      };
+    }
+    const reason =
+      keyProbe.result?.error || keyProbe.result?.error_code || t("admin.agentProbeFailed");
+    return verdict?.tone === "bad"
+      ? { tone: "text-rose", text: t("admin.agentKeyRejected", { reason }) }
+      : { tone: "text-amber-2", text: t("admin.agentKeyUnverified", { reason }) };
+  })();
 
   if (configQuery.error) {
     return (
@@ -322,10 +404,7 @@ export function AgentConfigPanel() {
               <Input
                 type="password"
                 value={apiKey}
-                onChange={(event) => {
-                  setApiKey(event.target.value);
-                  if (event.target.value) setClearKey(false);
-                }}
+                onChange={(event) => setApiKey(event.target.value)}
                 placeholder={t("admin.agentApiKeyPlaceholder")}
                 className="h-8 font-mono text-xs"
                 autoComplete="off"
@@ -335,15 +414,22 @@ export function AgentConfigPanel() {
               <input
                 type="checkbox"
                 checked={clearKey}
-                onChange={(event) => {
-                  setClearKey(event.target.checked);
-                  if (event.target.checked) setApiKey("");
-                }}
+                onChange={(event) => setClearKey(event.target.checked)}
                 className="accent-amber size-3"
               />
               {t("admin.agentClearKey")}
             </label>
           </div>
+          {apiKey.trim() && clearKey ? (
+            <p className="text-amber-2 mt-1.5 text-2xs leading-relaxed">
+              {t("admin.agentKeyOverwriteWins")}
+            </p>
+          ) : null}
+          {keyProbeNote ? (
+            <p className={`${keyProbeNote.tone} mt-1.5 text-2xs leading-relaxed`}>
+              {keyProbeNote.text}
+            </p>
+          ) : null}
           <p className="text-faint mt-1.5 text-2xs leading-relaxed">{t("admin.agentApiKeyHint")}</p>
         </div>
 
@@ -362,7 +448,7 @@ export function AgentConfigPanel() {
           <Button
             size="sm"
             type="button"
-            disabled={!pendingCount || saveMutation.isPending}
+            disabled={!pendingCount || saveMutation.isPending || keyRejected}
             onClick={() => saveMutation.mutate()}
           >
             {t("admin.agentSave")}

@@ -581,6 +581,8 @@ export async function probeAgentConnection(payload: {
   baseUrl?: string;
   provider?: string;
   model?: string;
+  /** 一次性探测密钥：仅本次请求在内存使用，不落库 */
+  apiKey?: string;
 }): Promise<AgentProbeResult> {
   const body = unwrap(
     await api.POST("/api/app/agent/test-connection", {
@@ -588,6 +590,7 @@ export async function probeAgentConnection(payload: {
         base_url: payload.baseUrl || null,
         provider: payload.provider || null,
         model: payload.model || null,
+        api_key: payload.apiKey || null,
       } as never,
     }),
   );
