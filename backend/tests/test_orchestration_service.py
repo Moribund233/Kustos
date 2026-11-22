@@ -6,6 +6,7 @@
 - daemon 不可用时优雅降级 available=false
 - compose 项目名自动探测
 - 探测失败时回退到容器名前缀过滤
+- 一次性容器（compose run 产物）与测试专用容器不计入组件
 """
 import json
 from datetime import datetime, timedelta, timezone
@@ -23,7 +24,7 @@ def _client(handler) -> httpx.AsyncClient:
     )
 
 
-def _container(cid, name, service, state, status):
+def _container(cid, name, service, state, status, oneoff="False"):
     return {
         "Id": cid,
         "Names": [f"/{name}"],
@@ -33,6 +34,7 @@ def _container(cid, name, service, state, status):
         "Labels": {
             "com.docker.compose.service": service,
             "com.docker.compose.project": "kustos",
+            "com.docker.compose.oneoff": oneoff,
         },
     }
 
@@ -160,3 +162,102 @@ async def test_project_detect_failure_falls_back_to_name_prefix(monkeypatch):
     assert result["project"] is None
     assert result["components"] == []
     assert seen_filters.get("name") == ["kustos-"]
+
+
+@pytest.mark.asyncio
+async def test_oneoff_containers_are_not_components(monkeypatch):
+    """`compose run` 留下的一次性容器是历史作业，不是常驻组件。
+
+    未清理的 run 产物会永远停在 exited，若把它当组件，退出码非 0 就会在
+    管理台造成一条永不消失的「异常」——健康度必须只看常驻服务。
+    """
+    monkeypatch.setenv("KUSTOS_COMPOSE_PROJECT", "kustos")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/containers/json":
+            return httpx.Response(200, json=[
+                _container("appid", "kustos-app-1", "app", "running", "Up 1 hour"),
+                _container("pytestid", "kustos-test-run-x8f2", "app", "exited", "Exited (137) 3 weeks ago", oneoff="True"),
+            ])
+        if path == "/containers/appid/json":
+            return httpx.Response(200, json={
+                "RestartCount": 0,
+                "State": {"Status": "running", "StartedAt": None, "ExitCode": 0},
+            })
+        if path == "/containers/pytestid/json":
+            return httpx.Response(200, json={
+                "RestartCount": 0,
+                "State": {"Status": "exited", "ExitCode": 137},
+            })
+        return httpx.Response(404)
+
+    async with _client(handler) as client:
+        result = await orch.get_orchestration_service().get_components(client=client)
+
+    assert [c["service"] for c in result["components"]] == ["app"]
+    assert result["summary"]["stopped"] == 0
+
+
+@pytest.mark.asyncio
+async def test_task_services_survive_oneoff_filter(monkeypatch):
+    """init 本身经 `compose run` 执行，带 oneoff 标签，但它是有效组件。
+
+    它的退出码有语义（0 = 迁移与管理员引导成功），面板还有专门的提示文案，
+    所以不能按 oneoff 一刀切排除。
+    """
+    monkeypatch.setenv("KUSTOS_COMPOSE_PROJECT", "kustos")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/containers/json":
+            return httpx.Response(200, json=[
+                _container("initid", "kustos-init-run-a1b2", "init", "exited", "Exited (0) 2 min ago", oneoff="True"),
+            ])
+        if path == "/containers/initid/json":
+            return httpx.Response(200, json={
+                "RestartCount": 0,
+                "State": {"Status": "exited", "ExitCode": 0},
+            })
+        return httpx.Response(404)
+
+    async with _client(handler) as client:
+        result = await orch.get_orchestration_service().get_components(client=client)
+
+    assert [c["service"] for c in result["components"]] == ["init"]
+    assert result["components"][0]["exit_code"] == 0
+
+
+@pytest.mark.asyncio
+async def test_test_service_containers_are_not_components(monkeypatch):
+    """测试服务容器同属一次性作业，不计入组件健康度。
+
+    compose 的 test 服务只有显式 `run --rm test` 才启动；被中断的运行会把
+    容器留在 exited(137)，而 `up` 重建栈时不会回收它，所以按服务名排除，
+    不依赖调用方记得清理。
+    """
+    monkeypatch.setenv("KUSTOS_COMPOSE_PROJECT", "kustos")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/containers/json":
+            return httpx.Response(200, json=[
+                _container("appid", "kustos-app-1", "app", "running", "Up 1 hour"),
+                _container("testid", "kustos-test-1", "test", "exited", "Exited (137) 3 weeks ago"),
+            ])
+        if path == "/containers/appid/json":
+            return httpx.Response(200, json={
+                "RestartCount": 0,
+                "State": {"Status": "running", "StartedAt": None, "ExitCode": 0},
+            })
+        if path == "/containers/testid/json":
+            return httpx.Response(200, json={
+                "RestartCount": 0,
+                "State": {"Status": "exited", "ExitCode": 137},
+            })
+        return httpx.Response(404)
+
+    async with _client(handler) as client:
+        result = await orch.get_orchestration_service().get_components(client=client)
+
+    assert [c["service"] for c in result["components"]] == ["app"]

@@ -168,7 +168,7 @@
 | `retention_service` | 自动保留 | 日志目录、`activities`、`agent_steps`、过期撤销行 |
 | `worker_registry` | worker 心跳注册表 | `heartbeat`、列表/清理 |
 | `redis_admin_service` | Redis 状态/配置查看 | 只读巡检 |
-| `orchestration_service` | Docker 编排组件状态 | `get_components`（只读 socket-proxy） |
+| `orchestration_service` | Docker 编排组件状态 | `get_components`（只读 socket-proxy；排除一次性/测试容器） |
 | `monitoring_service` | 监控栈探测/启停 | `get_monitoring`、`set_enabled` |
 | `grafana_service` | Grafana SSO | `entry_path`、登录换 Cookie |
 | `docker_write_service` | 窄写控制 | `set_running`（仅 start/stop/restart） |

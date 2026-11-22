@@ -9,6 +9,8 @@
 - daemon / 代理不可用时优雅降级为 ``available=false``，不抛 5xx
 - 优先用 compose 标签 ``com.docker.compose.project`` 定位本项目容器；
   无法确定项目时回退到容器名前缀过滤（默认 ``kustos-``）
+- 只统计常驻服务：``compose run`` 的一次性容器与测试服务容器属历史作业，
+  不计入组件（否则未清理的 exited 容器会成为永不消失的「异常」）
 
 环境变量：
 - ``KUSTOS_DOCKER_HOST``        Docker 端点，默认 ``http://docker-socket-proxy:2375``
@@ -35,6 +37,7 @@ DEFAULT_CONTAINER_PREFIX = "kustos-"
 COMPONENT_ORDER = [
     "gateway",
     "app",
+    "agent-worker",
     "collab",
     "git-cgi",
     "sshd",
@@ -48,6 +51,7 @@ COMPONENT_ORDER = [
 COMPONENT_LABELS = {
     "gateway": "网关 (OpenResty)",
     "app": "后端 (FastAPI)",
+    "agent-worker": "Agent worker",
     "collab": "协作网关 (Hocuspocus)",
     "git-cgi": "Git HTTP (git-http-backend)",
     "sshd": "SSH (Git over SSH)",
@@ -57,6 +61,16 @@ COMPONENT_LABELS = {
     "prometheus": "Prometheus (监控)",
     "grafana": "Grafana (监控)",
 }
+
+# 不计入组件健康度的 compose service：
+# - ``test`` 是 pytest 一次性容器（profiles: ["test"]），只有显式
+#   ``compose run --rm test`` 才启动；被中断的运行会把容器留在 exited(137)，
+#   而 ``up`` 重建栈时不会回收它，于是管理台会长期显示一条假「异常」。
+EXCLUDED_SERVICES = {"test"}
+
+# 本身就是一次性作业的服务：它们的退出码有意义（0 = 成功），
+# 不能因 ``compose run`` 的 oneoff 标签把它们当作重复组件排除掉。
+TASK_SERVICES = {"init"}
 
 
 def _docker_host() -> str:
@@ -186,10 +200,24 @@ class OrchestrationService:
             return container, None
 
         pairs = await asyncio.gather(*(inspect(c) for c in containers))
-        components = [self._to_component(c, d) for c, d in pairs]
+        components = [
+            self._to_component(c, d) for c, d in pairs if self._is_component(c)
+        ]
         order = {name: i for i, name in enumerate(COMPONENT_ORDER)}
         components.sort(key=lambda x: order.get(x["service"], len(COMPONENT_ORDER)))
         return components
+
+    @staticmethod
+    def _is_component(container: Dict[str, Any]) -> bool:
+        """判断容器是否属于常驻组件（排除一次性/测试作业）"""
+        labels = container.get("Labels") or {}
+        service = labels.get("com.docker.compose.service") or ""
+        if service in EXCLUDED_SERVICES:
+            return False
+        if service in TASK_SERVICES:
+            return True
+        oneoff = (labels.get("com.docker.compose.oneoff") or "").lower() == "true"
+        return not oneoff
 
     def _to_component(
         self,
