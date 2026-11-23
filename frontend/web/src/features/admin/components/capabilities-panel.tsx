@@ -27,9 +27,11 @@ import { RedisPanel } from "@/features/admin/components/redis-panel";
  */
 
 interface KeyStatus {
-  env_name?: string;
+  /** 密钥的唯一来源是 config_secrets；`env_name` 已随环境变量通道一起移除。 */
+  source?: string;
+  injection?: string;
   configured?: boolean;
-  providers?: { id: string; key_env: string; configured: boolean; source_env?: string }[];
+  providers?: { id: string; key_env: string; configured: boolean; source_env?: string | null }[];
 }
 
 interface UsageSummary {
@@ -149,8 +151,8 @@ export function CapabilitiesPanel() {
               <span className={keyQuery.data?.configured ? "text-sage" : "text-amber-2"}>
                 {keyQuery.data ? (keyQuery.data.configured ? t("admin.configured") : t("admin.notConfigured")) : "—"}
               </span>
-              {keyQuery.data?.env_name ? (
-                <span className="text-faint font-mono"> · {keyQuery.data.env_name}</span>
+              {keyQuery.data?.injection && keyQuery.data.injection !== "unset" ? (
+                <span className="text-faint font-mono"> · {keyQuery.data.injection}</span>
               ) : null}
             </p>
             <p className="text-muted-2">

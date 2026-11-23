@@ -39,19 +39,32 @@ import {
 /**
  * Agent 配置面板（`/api/app/agent/*` 的完整接线）。
  *
- * 26 个可写字段按用途分三组：连接与模型、工具与上下文上限、配额与运维。
+ * 可写字段按用途分三组：连接与模型、工具与上下文上限、配额与运维。
  * 保存走乐观锁（meta.version），后端按白名单逐键校验；密钥字段独立于配置，
- * 只在本次请求内明文提交、密文落库、响应零回显。
+ * 只在本次请求内明文提交、密文落库、响应零回显——它也是 key 的唯一来源。
  *
  * 「来源」徽标沿用配置页口径：env（部署硬约束，改不动）> db（后台可写）>
  * default（未设置）。env 钉死的键只读展示，不给出会失败的输入框。
+ *
+ * 例外是 `enabled`：它是数据库里的可变开关，`KUSTOS_AGENT_ENABLED` 只当其天花板
+ * （显式 false 才全局禁用），所以在 meta.source 里不会再被判成 env。
  */
+
+/**
+ * 连接组被密钥区切成两段。
+ *
+ * 顺序即工作流：先选供应商，再填这家供应商的密钥、当场验证，验证通过后模型
+ * 下拉才可用，最后才是端点与模型本身。密钥放在整组末尾时，用户总是先面对一个
+ * 全空的模型框，不知道缺的是密钥。
+ */
+const CONNECTION_BEFORE_KEY = ["enabled", "provider"];
+const CONNECTION_AFTER_KEY = ["base_url", "model", "allowed_base_urls"];
 
 /** 字段分组：只影响渲染顺序与分节标题，不决定可写性（那是后端白名单）。 */
 const GROUPS: { key: string; fields: string[] }[] = [
   {
     key: "connection",
-    fields: ["enabled", "provider", "base_url", "model", "api_key_env", "allowed_base_urls"],
+    fields: [...CONNECTION_BEFORE_KEY, ...CONNECTION_AFTER_KEY],
   },
   {
     key: "limits",
@@ -345,6 +358,51 @@ export function AgentConfigPanel() {
   const editable = new Set(meta.editable_keys);
   const restartKeys = new Set(meta.restart_keys);
 
+  /**
+   * 模型下拉的解锁条件：手上有一个**已验证可用**的密钥。
+   *
+   * 两种算数的情况：刚填进去的密钥刚探活成功，或者没填新密钥但库里已存着一条
+   * （那条是上次保存前验证过才写进去的）。只填不验、验失败、或压根没有密钥时
+   * 都锁住——模型名要拿着密钥去上游 `/models` 才算数，先让用户选一个再失败，
+   * 等于把错误推迟到对话时才暴露。
+   */
+  const keyAvailable =
+    keyProbe?.status === "ok" ||
+    (!apiKey.trim() && Boolean(keyState.configured));
+
+  /** 不需要密钥的供应商（本地 ollama / vllm）不该被这条规则牵连。 */
+  const providerEntry = findProvider(providersQuery.data ?? [], draftProvider);
+  const providerNeedsKey = providerEntry?.requires_key !== false;
+
+  const modelLocked = providerNeedsKey && !keyAvailable;
+
+  /**
+   * 模型候选项：优先用上游 `/models` 的真实结果，拉不到时退回供应商目录里的静态
+   * 名单。两者都空也必须维持下拉形态——退回文本框会让「先验证密钥」看起来像是
+   * 一个可自由输入的地方，而那正是这条规则要挡住的。
+   */
+  const modelOptions = modelsQuery.data?.models?.length
+    ? modelsQuery.data.models
+    : (providerEntry?.models ?? []);
+
+  const renderField = (key: string) => (
+    <ConfigField
+      key={key}
+      name={key}
+      value={draft[key] ?? ""}
+      source={meta.source[key]}
+      editable={editable.has(key)}
+      restart={restartKeys.has(key)}
+      providers={toProviderOptions(providersQuery.data ?? [])}
+      modelOptions={modelOptions}
+      disabled={key === "model" && modelLocked}
+      disabledHint={key === "model" && modelLocked ? t("admin.agentModelNeedsKey") : undefined}
+      onChange={(next) =>
+        key === "provider" ? onProviderChange(next) : setDraft((prev) => ({ ...prev, [key]: next }))
+      }
+    />
+  );
+
   return (
     <div className="flex flex-col gap-3.5">
       {/* 连接与模型：最常改的一组，独占一张卡 */}
@@ -377,29 +435,16 @@ export function AgentConfigPanel() {
         </div>
 
         <div className="grid gap-3 px-4 py-3 sm:grid-cols-2">
-          {GROUPS[0]!.fields.map((key) => (
-            <ConfigField
-              key={key}
-              name={key}
-              value={draft[key] ?? ""}
-              source={meta.source[key]}
-              editable={editable.has(key)}
-              restart={restartKeys.has(key)}
-              providers={toProviderOptions(providersQuery.data ?? [])}
-              modelOptions={modelsQuery.data?.models ?? []}
-              onChange={(next) =>
-                key === "provider" ? onProviderChange(next) : setDraft((prev) => ({ ...prev, [key]: next }))
-              }
-            />
-          ))}
+          {CONNECTION_BEFORE_KEY.map(renderField)}
         </div>
 
-        {/* 密钥：独立于配置草稿，提交后不回显 */}
+        {/* 密钥：紧跟供应商选择，独立于配置草稿，提交后不回显 */}
         <div className="border-edge-1 border-t px-4 py-3">
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex min-w-[240px] flex-1 flex-col gap-1">
               <span className="text-muted-2 text-2xs font-semibold tracking-[0.12em] uppercase">
                 {t("admin.agentApiKey")}
+                {providerNeedsKey ? <span className="text-faint normal-case"> · {draftProvider || "—"}</span> : null}
               </span>
               <Input
                 type="password"
@@ -431,6 +476,10 @@ export function AgentConfigPanel() {
             </p>
           ) : null}
           <p className="text-faint mt-1.5 text-2xs leading-relaxed">{t("admin.agentApiKeyHint")}</p>
+        </div>
+
+        <div className="grid gap-3 px-4 py-3 sm:grid-cols-2">
+          {CONNECTION_AFTER_KEY.map(renderField)}
         </div>
 
         {probe ? <ProbeResult result={probe} /> : null}

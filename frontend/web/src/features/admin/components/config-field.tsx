@@ -26,15 +26,18 @@ const BOOL_FIELDS = new Set(["enabled", "triggers_enabled", "embedding_enabled"]
 const SELECT_FIELDS = new Set(["provider"]);
 
 /**
- * 当前值是否在下拉候选项里。
+ * 模型下拉的实际候选项。
  *
  * 上游 `/models` 返回的列表随时会变（模型下线、目录兜底与远端结果不一致），
- * 已保存的模型名可能不在候选里。此时若仍渲染成 Select，Radix 找不到匹配项
- * 就显示空白——输入框看起来被清空了，用户会以为配置丢了。落回文本框反而
- * 能看见原值并继续编辑。
+ * 已保存的模型名可能不在候选里。Radix 找不到匹配项就显示空白，看起来像配置
+ * 丢了——所以把当前值补进去，让界面如实显示库里存的是什么。
  */
-function valuesInOptions(value: string, options: readonly string[]): boolean {
-  return options.includes(value);
+function modelOptionsWithCurrent(
+  value: string,
+  options: readonly string[],
+): readonly string[] {
+  if (!value || options.includes(value)) return options;
+  return [value, ...options];
 }
 
 
@@ -49,6 +52,16 @@ export interface ConfigFieldProps {
   providers?: { id: string; label: string }[];
   /** 上游模型列表（仅 model 字段使用；为空时退回文本框） */
   modelOptions?: string[];
+  /**
+   * 暂时不可用（保留控件外观但禁用交互）。
+   *
+   * 与 ``locked`` 的区别：``locked`` 是「这个值改不动」（env 钉死/后端白名单外），
+   * 渲染成纯文本；``disabled`` 是「现在还不能改，但条件满足后可以」——典型场景是
+   * 模型下拉必须先有可用的密钥。给出灰着但还在原位的控件，用户才知道缺什么。
+   */
+  disabled?: boolean;
+  /** ``disabled`` 时在标签行解释原因（已翻译文案） */
+  disabledHint?: string;
   onChange: (next: string) => void;
 }
 
@@ -60,6 +73,8 @@ export function ConfigField({
   restart,
   providers = [],
   modelOptions = [],
+  disabled = false,
+  disabledHint,
   onChange,
 }: ConfigFieldProps) {
   const { t } = useTranslation();
@@ -67,7 +82,7 @@ export function ConfigField({
 
   return (
     <label className="flex min-w-0 flex-col gap-1">
-      <span className="flex items-center gap-1.5">
+      <span className="flex flex-wrap items-center gap-1.5">
         <span className="text-muted-2 font-mono text-2xs">{name}</span>
         {source === "env" ? (
           <span className="text-amber-2 text-2xs">env</span>
@@ -75,6 +90,9 @@ export function ConfigField({
           <span className="text-amber-2 text-2xs">{t("admin.cfgNeedsRestart")}</span>
         ) : null}
         {locked ? <span className="text-faint text-2xs">{t("admin.cfgReadOnly")}</span> : null}
+        {!locked && disabled && disabledHint ? (
+          <span className="text-amber-2 text-2xs">{disabledHint}</span>
+        ) : null}
       </span>
       {locked ? (
         <span className="text-muted truncate font-mono text-xs">{value || "—"}</span>
@@ -101,26 +119,34 @@ export function ConfigField({
             ))}
           </SelectContent>
         </Select>
-      ) : name === "model" &&
-        modelOptions.length &&
-        (value === "" || valuesInOptions(value, modelOptions)) ? (
-        <Select value={value} onValueChange={onChange}>
-          <SelectTrigger size="sm" className="border-edge-2 bg-ink-900/60 h-8 w-full font-mono text-xs">
+      ) : name === "model" ? (
+        <Select
+          value={value}
+          onValueChange={onChange}
+          disabled={disabled || !modelOptions.length}
+        >
+          <SelectTrigger
+            size="sm"
+            className="border-edge-2 bg-ink-900/60 h-8 w-full font-mono text-xs disabled:opacity-50"
+          >
             <SelectValue placeholder={t("admin.cfgPickModel")} />
           </SelectTrigger>
           <SelectContent>
-            {modelOptions.slice(0, 50).map((id) => (
-              <SelectItem key={id} value={id} className="font-mono text-xs">
-                {id}
-              </SelectItem>
-            ))}
+            {modelOptionsWithCurrent(value, modelOptions)
+              .slice(0, 50)
+              .map((id) => (
+                <SelectItem key={id} value={id} className="font-mono text-xs">
+                  {id}
+                </SelectItem>
+              ))}
           </SelectContent>
         </Select>
       ) : (
         <Input
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className="h-8 font-mono text-xs"
+          disabled={disabled}
+          className="h-8 font-mono text-xs disabled:cursor-not-allowed disabled:opacity-50"
         />
       )}
     </label>
