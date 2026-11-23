@@ -225,25 +225,36 @@ class TestAgentKeyApi:
         assert cfg["meta"]["key_state"] == {"configured": True, "source": "db"}
         assert cfg["config"]["model"] == "mimo-v2.6-flash"
 
-    def test_env_key_beats_db_key(self, test_client, admin_headers, monkeypatch):
+    def test_env_key_is_ignored_db_is_the_only_source(
+        self, test_client, admin_headers, monkeypatch
+    ):
+        """环境变量不再是 key 的来源：库内密文才是唯一真值。
+
+        历史实现里 env 会压过 DB（``resolve_env_key`` 先读 ``os.environ``），
+        导致管理面填的 key 看不见效果；本次改造移除了那条路径。
+        """
         monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-from-env")
-        update_sections(
-            {}, secrets={"agent": {"api_key": "sk-from-db"}}
-        )
+        monkeypatch.setenv("KUSTOS_OPENAI_API_KEY", "sk-from-env-2")
+        update_sections({}, secrets={"agent": {"api_key": None}})
+        invalidate_secret_cache()
         status = test_client.get(
             "/api/app/agent/key-status", headers=admin_headers
         ).json()
-        assert status["source"] == "env" and status["injection"] == "compose_env"
-        # PUT 提交新 key → 入库但被 env 压过（env_overridden 如实回报）
-        resp = test_client.get("/api/app/agent/config", headers=admin_headers)
-        version = resp.json()["meta"]["version"]
-        resp = test_client.put(
-            "/api/app/agent/config",
-            json={"values": {}, "version": version, "api_key": "sk-ignored"},
-            headers=admin_headers,
-        )
-        assert resp.status_code == 200
-        assert "api_key" in resp.json()["env_overridden"]
+        assert status["configured"] is False, "env 不再提供 key"
+        assert status["injection"] == "unset"
+
+        # 只有库内写入才让它变成已配置
+        update_sections({}, secrets={"agent": {"api_key": "sk-from-db"}})
+        invalidate_secret_cache()
+        status = test_client.get(
+            "/api/app/agent/key-status", headers=admin_headers
+        ).json()
+        assert status["source"] == "db" and status["injection"] == "database"
+        # 运行期解析到的也是库内那个，而不是 env
+        from app.services.agent.providers import get_provider
+
+        provider = get_provider()
+        assert getattr(provider, "api_key", None) == "sk-from-db"
 
     def test_clear_api_key(self, test_client, admin_headers, monkeypatch):
         monkeypatch.delenv("KUSTOS_AGENT_API_KEY", raising=False)

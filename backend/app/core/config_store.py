@@ -665,6 +665,13 @@ _ENV_NAME_OVERRIDES: Dict[tuple, str] = {
 }
 
 
+#: 环境变量对这些 (节, 字段) 只表示「允许上限」，不构成取值覆盖。
+#:
+#: ``KUSTOS_AGENT_ENABLED`` 是部署级总闸（天花板），真正的开关归 ``app_config``
+#: 的 ``agent.enabled``；若在这里判成 ``env``，管理面就会把可变开关锁成只读。
+_ENV_CEILING_KEYS: frozenset = frozenset({("agent", "enabled")})
+
+
 def _env_name(section: str, key: str) -> str:
     return _ENV_NAME_OVERRIDES.get(
         (section, key), f"KUSTOS_{section.upper()}_{key.upper()}"
@@ -675,7 +682,8 @@ def section_sources() -> Dict[str, Dict[str, str]]:
     """``{section: {key: env|db|default}}``——供 ``GET /api/app/config`` 的 meta。
 
     与实际 source 链同构的三层推导（env > db > default，引导层键恒为 env/默认）；
-    数据库不可用时全部降级为 ``env|default``。
+    数据库不可用时全部降级为 ``env|default``。天花板键（见
+    ``_ENV_CEILING_KEYS``）不参与 env 判定，避免把可变开关标成部署硬约束。
     """
     payloads = load_all_section_values() or {}
     out: Dict[str, Dict[str, str]] = {}
@@ -685,6 +693,8 @@ def section_sources() -> Dict[str, Dict[str, str]]:
             if key in BOOTSTRAP_EXCLUDED_KEYS.get(section, frozenset()):
                 # 引导层键只能来自 env（未注入即回落字段默认值）
                 row[key] = "env" if os.environ.get(_env_name(section, key)) else "default"
+            elif (section, key) in _ENV_CEILING_KEYS:
+                row[key] = "db" if key in payloads.get(section, {}) else "default"
             elif os.environ.get(_env_name(section, key)) is not None:
                 row[key] = "env"
             elif key in payloads.get(section, {}):

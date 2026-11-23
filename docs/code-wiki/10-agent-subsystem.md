@@ -338,7 +338,7 @@ arq app.services.agent.worker.WorkerSettings
 | `agent.enabled` | false | kill switch |
 | `agent.provider/base_url/model` | openai / api.openai.com / gpt-4o-mini | provider |
 | `agent.allowed_base_urls` | 空 | 请求级 base_url 白名单（空=拒绝覆盖） |
-| `agent.api_key_env` | `KUSTOS_AGENT_API_KEY` | 存放 key 的环境变量名 |
+| `agent.enabled` | 数据库 `app_config` | 可变开关（Admin console 直接切换）；`KUSTOS_AGENT_ENABLED` 只当天花板 |
 | `agent.max_steps` | 8 | 工具循环步数 |
 | `agent.max_tokens/temperature` | 1024 / 0.2 | 模型调用 |
 | `agent.max_prompt_chars` | 8000 | 提示上限 |

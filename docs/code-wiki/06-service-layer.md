@@ -139,7 +139,7 @@
 | --- | --- | --- |
 | `agent_service` | 会话/作业/审批/取消/执行编排 | `create_session`、`create_job`、`process_job`、`cancel_job`、`resolve_approval`、`_cas_status`、`reclaim_stale_jobs`、`ensure_bot_user` |
 | `agent/runtime` | tool-calling 循环 | `AgentRuntime.run`、`_execute`、`RunOutcome`、审批门禁、token 预算、取消感知 |
-| `agent/providers` | LLM 适配 | `OpenAICompatProvider.complete`、`get_provider`、`resolve_env_key` |
+| `agent/providers` | LLM 适配 | `OpenAICompatProvider.complete`、`get_provider`、密钥来源 `config_secrets` |
 | `agent/provider_catalog` | provider 元数据 | `ProviderCatalogEntry`、`catalog_list` |
 | `agent/tool_registry` | 工具注册表 | `ToolSpec`、`ToolContext`、`register_tool`、`openai_tools`、`visible_tools` |
 | `agent/tools_server` | 只读工具 | 搜索/定义/引用/读文件/树/PR/Issue/成员/频道/提交/diff/blame/构建/审查 |

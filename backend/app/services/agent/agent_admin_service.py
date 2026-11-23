@@ -4,7 +4,8 @@
 生效复用 ``app_config`` 表 + TTL 轮询，不另设机制。
 
 安全红线（与 ``services/agent/providers.py`` 同口径）：
-- key 只从**进程环境**读取；响应与日志只回环境变量名与「有没有」，绝无 key 值；
+- key 唯一来源是 ``config_secrets`` 里的密文（管理面录入、主密钥加密）；进程
+  环境变量不再承载 agent key。响应与日志只回「有没有 / 来自哪层」，绝无 key 值；
 - ``base_url`` 走 ``utils/url_guard.validate_config_url``（配置级通用校验：
   仅 http/https、拒 userinfo；**不拦私网/回环**——自托管 vLLM/Ollama 就部署在
   回环，与请求级 ``validate_outbound_url`` 白名单是两种信任边界）；
@@ -21,7 +22,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -116,8 +116,8 @@ class AgentAdminService:
         ``meta.restart_keys`` = worker 进程参数（``worker_max_jobs`` /
         ``worker_job_timeout_seconds``）——arq WorkerSettings 在启动时读取，
         修改后须重启 worker 容器才生效；其余键热生效（TTL 轮询 ≤5s 收敛）。
-        ``api_key_env`` 切换到的新变量若未注入容器，由 ``key-status`` 显示未配置
-        （需 recreate 注入，非 worker 重启）。
+        ``enabled`` 是数据库里的可变开关：``KUSTOS_AGENT_ENABLED`` 只当天花板
+        （见 ``core.config.agent_env_ceiling``），故它在本视图里恒可写可切换。
         """
         cfg = get_config().agent
         sources: Dict[str, str] = {}
@@ -145,17 +145,13 @@ class AgentAdminService:
         }
 
     def key_state(self) -> Dict[str, Any]:
-        """有效 LLM key 状态：``{configured, source: env|db|unset[, decrypt_failed]}``。
+        """有效 LLM key 状态：``{configured, source: db|unset[, decrypt_failed]}``。
 
-        源链与运行期一致（env 候选 > DB 密文）；**永不回 key 值**。
+        key 唯一来源是 ``config_secrets`` 的密文；**永不回 key 值**。
         解密失败显式标记 ``decrypt_failed``（不静默成「未配置」）。
         """
-        from app.services.agent.providers import resolve_env_key
         from app.core.config_store import get_secret
 
-        cfg = get_config().agent
-        if resolve_env_key(cfg.provider)[1]:
-            return {"configured": True, "source": "env"}
         try:
             db_key = get_secret("agent", "api_key")
         except ConfigSecretError as exc:
@@ -199,7 +195,8 @@ class AgentAdminService:
         Returns:
             ``{version, applied: {键: "immediate"}, env_overridden: [...], key_state}``
             —— ``env_overridden`` 为提交了但被环境变量压过的键（写入库中，
-            读取仍取 env：部署硬约束优先；``api_key`` 同规则）。
+            读取仍取 env：部署硬约束优先）。``enabled`` 不在其中：它只受
+            ``KUSTOS_AGENT_ENABLED`` 天花板约束，不是 env 覆盖。
 
         Raises:
             HttpStatusException: 409 版本冲突 / 422 键或值非法 / 500 密钥加密失败
@@ -211,6 +208,7 @@ class AgentAdminService:
             ConfigManager,
             ConfigVersionConflictError,
             ConfigWriteError,
+            agent_env_ceiling,
         )
         from app.core.config_store import section_sources, section_version
 
@@ -253,9 +251,10 @@ class AgentAdminService:
         except Exception:  # noqa: BLE001 — meta 增强信息
             agent_sources = {}
         env_overridden = sorted(k for k in submitted if agent_sources.get(k) == "env")
-        # 密钥同规则：env 候选存在时 DB 密钥保存后读取仍取 env
-        if secrets and self._env_key_present():
-            env_overridden = sorted(set(env_overridden) | {"api_key"})
+        # enabled 走「天花板」语义：环境变量显式关闭时它不覆盖取值，但会让
+        # 本次写入的 true 不生效——按被压制回报，让管理面如实提示。
+        if "enabled" in submitted and agent_env_ceiling() is False:
+            env_overridden = sorted(set(env_overridden) | {"enabled"})
 
         if not submitted and not secrets:
             # 空提交不写库、不推进版本
@@ -325,14 +324,6 @@ class AgentAdminService:
             ),
             "key_state": self.key_state(),
         }
-
-    @staticmethod
-    def _env_key_present() -> bool:
-        """是否存在可用的 env 候选 key（env > db 源链判定用）"""
-        from app.services.agent.providers import resolve_env_key
-
-        cfg = get_config().agent
-        return bool(resolve_env_key(cfg.provider)[1])
 
     # ---------------- 用量聚合（GET /api/app/agent/usage） ----------------
 
@@ -453,44 +444,18 @@ class AgentAdminService:
 
     # ---------------- key 状态（只回「有没有」） ----------------
 
-    @staticmethod
-    def _key_candidates(
-        cfg: Any, entry: Optional[ProviderCatalogEntry]
-    ) -> List[str]:
-        """有序候选环境变量名：目录条目专属名在前，通用 ``api_key_env`` 兜底"""
-        names: List[str] = []
-        if entry:
-            names.extend(entry.key_envs)
-        if getattr(cfg, "api_key_env", ""):
-            names.append(cfg.api_key_env)
-        # 去重保序、剔空
-        seen: set = set()
-        ordered: List[str] = []
-        for name in names:
-            name = (name or "").strip()
-            if name and name not in seen:
-                seen.add(name)
-                ordered.append(name)
-        return ordered
-
     def resolve_api_key(
         self, entry: Optional[ProviderCatalogEntry] = None
     ) -> Optional[Tuple[str, str]]:
-        """解析 key：返回 ``(来源, key)``；无可用 key → ``None``。
+        """解析 key：返回 ``("db", key)``；无可用 key → ``None``。
 
-        源链与运行期一致：**env 候选（条目专属名 → 通用 ``api_key_env``）
-        > DB 密文**（``config_secrets``，后台录入）。来源为 env 时即变量名，
-        为 DB 时为 ``"db"``。key 只进内存，不写日志/响应（调用方脱敏用
-        ``_sanitize``）。
+        唯一来源是 ``config_secrets`` 里的密文（管理面录入、主密钥加密）；
+        进程环境变量不再承载 agent key，``entry`` 参数保留只为调用点兼容。
+        key 只进内存，不写日志/响应（调用方脱敏用 ``_sanitize``）。
 
         Raises:
             HttpStatusException: DB 密文解密失败（``config_secret_decrypt_failed``）
         """
-        cfg = get_config().agent
-        for name in self._key_candidates(cfg, entry):
-            value = (os.environ.get(name) or "").strip()
-            if value:
-                return name, value
         from app.core.config_store import get_secret
 
         try:
@@ -508,33 +473,18 @@ class AgentAdminService:
     def get_key_status(self) -> Dict[str, Any]:
         """``GET /api/app/agent/key-status`` 响应（含分供应商扩展）。
 
-        顶层三字段保持兼容（``env_name``/``configured``/``injection``，
-        ``configured`` 现为**有效源链**判定：env 或 DB 任一可用即 true）；
-        ``source`` 标注有效来源（``env``/``db``/``unset``），``decrypt_failed``
-        标注 DB 密文解密失败。``providers[]`` 分供应商给出候选 env 与命中
-        情况（供 UI 提示，运行期 ``get_provider`` 同样按候选顺序解析）。
+        ``configured`` 表示库里是否存了可用密文，``source`` 标注有效来源
+        （``db``/``unset``），``decrypt_failed`` 标注密文解密失败。
+        ``providers[]`` 供 UI 判断各供应商是否已配置；由于 key 由数据库统一
+        提供（配置级，不区分供应商），每条的 ``configured`` 与顶层一致，
+        ``key_env``/``key_envs`` 仅作展示用的历史变量名参考。
         **永不返回 key 值。**
         """
-        cfg = get_config().agent
         state = self.key_state()
         configured = bool(state.get("configured"))
-        env_present = bool(
-            cfg.api_key_env and (os.environ.get(cfg.api_key_env) or "").strip()
-        )
-        if env_present:
-            injection = "compose_env"
-        elif state.get("source") == "db":
-            injection = "database"
-        else:
-            injection = "unset"
+        injection = "database" if state.get("source") == "db" else "unset"
         providers = []
         for entry in catalog_list():
-            item = get_entry(entry["id"])
-            try:
-                hit = self.resolve_api_key(item)
-            except HttpStatusException:  # 解密失败 → 该条按未配置展示
-                hit = None
-            from_db = bool(hit) and hit[0] == "db"
             providers.append(
                 {
                     "id": entry["id"],
@@ -542,15 +492,12 @@ class AgentAdminService:
                     "key_envs": entry["key_envs"],
                     "requires_key": entry["requires_key"],
                     # 只回「有没有 key」；是否必需看 requires_key
-                    "configured": hit is not None,
-                    "source_env": (
-                        hit[0] if hit and not from_db else None
-                    ),
-                    "source": "db" if from_db else ("env" if hit else None),
+                    "configured": configured,
+                    "source_env": None,
+                    "source": "db" if configured else None,
                 }
             )
         return {
-            "env_name": cfg.api_key_env,
             "configured": configured,
             "injection": injection,
             "source": state.get("source", "unset"),
@@ -589,19 +536,28 @@ class AgentAdminService:
         provider: Optional[str] = None,
         base_url: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """``GET /api/app/agent/models`` 响应：服务端用 env key 代理拉取上游 ``/models``。
+        """``GET /api/app/agent/models`` 响应：服务端用库内 key 代理拉取上游 ``/models``。
 
-        失败路径：缺 key → 400 ``agent_key_missing``；形态非法 → 400
-        ``agent_base_url_forbidden``；上游不可用 → 目录有静态兜底则回
-        ``source="static"``，否则 502 ``agent_models_unavailable``。
+        失败路径：缺 key → 有静态兜底目录则回 ``source="static"`` +
+        ``error_code="agent_key_missing"``（前端据此禁用模型下拉但仍有选项），
+        无兜底才 400；形态非法 → 400 ``agent_base_url_forbidden``；上游不可用 →
+        目录有静态兜底则回 ``source="static"``，否则 502 ``agent_models_unavailable``。
         """
         entry, target = self._resolve_target(provider, base_url)
         requires_key = entry.requires_key if entry else True
         hit = self.resolve_api_key(entry)
         if requires_key and hit is None:
-            candidates = ", ".join(self._key_candidates(get_config().agent, entry))
+            if entry and entry.models:
+                return {
+                    "models": [{"id": m} for m in entry.models],
+                    "source": "static",
+                    "base_url": target,
+                    "provider": entry.id,
+                    "error_code": "agent_key_missing",
+                    "error": "未配置 API key：请先在管理面填入并验证密钥",
+                }
             raise ValidationException(
-                f"容器未注入 {candidates} 中的任一环境变量（注入后 recreate 容器）",
+                "未配置 API key：请先在管理面填入并验证密钥",
                 error_code="agent_key_missing",
             )
         api_key = hit[1] if hit else None
@@ -691,11 +647,10 @@ class AgentAdminService:
         else:
             hit = self.resolve_api_key(entry)
         if requires_key and hit is None:
-            candidates = ", ".join(self._key_candidates(cfg, entry))
             return _result(
                 False,
                 error_code="agent_key_missing",
-                error=f"容器未注入 {candidates} 中的任一环境变量",
+                error="未配置 API key：请先在管理面填入并保存密钥",
             )
         api_key = hit[1] if hit else None
 

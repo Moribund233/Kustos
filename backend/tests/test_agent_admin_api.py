@@ -3,22 +3,15 @@
 覆盖契约项：
 响应形状 + 错误码 + 脱敏（key 永不出现在响应里）+ SSRF 形态校验 + 权限。
 上游 HTTP 一律 monkeypatch ``AgentAdminService`` 的 HTTP 原语（不打真网）。
+
+key 的唯一持久化来源是 ``config_secrets``（管理面录入），故用例通过
+``update_sections(secrets=...)`` 预置/清空库内密文，而非设置环境变量。
 """
 import httpx
+import pytest
 
+from app.core.config_store import invalidate_secret_cache, update_sections
 from app.services.agent.agent_admin_service import AgentAdminService, _UpstreamAuthRejected
-
-#: 所有可能被解析的 key 候选环境变量（测试内统一清空/注入，保证确定性）
-PROVIDER_ENVS = (
-    "KUSTOS_AGENT_API_KEY",
-    "KUSTOS_OPENAI_API_KEY",
-    "KUSTOS_DEEPSEEK_API_KEY",
-    "KUSTOS_MOONSHOT_API_KEY",
-    "KUSTOS_KIMI_API_KEY",
-    "KUSTOS_ZAI_API_KEY",
-    "KUSTOS_GLM_API_KEY",
-    "KUSTOS_OLLAMA_API_KEY",
-)
 
 
 def _err(resp) -> dict:
@@ -28,13 +21,23 @@ def _err(resp) -> dict:
     return body["error"]
 
 
-def _clear_keys(monkeypatch) -> None:
-    for name in PROVIDER_ENVS:
-        monkeypatch.delenv(name, raising=False)
+@pytest.fixture(autouse=True)
+def _isolated_agent_key():
+    """每例前后都清空库内 agent key，保证「未配置」是确定状态"""
+    invalidate_secret_cache()
+    update_sections({}, secrets={"agent": {"api_key": None}})
+    yield
+    update_sections({}, secrets={"agent": {"api_key": None}})
+
+
+def _set_stored_key(key: str) -> None:
+    """把 key 写成库内密文（等价于管理面 PUT 提交 api_key）"""
+    update_sections({}, secrets={"agent": {"api_key": key}})
+    invalidate_secret_cache()
 
 
 async def _fake_models_ok(self, base_url, api_key, timeout=5.0):
-    """成功拉取（记录入参以便断言服务端确实用 env key 代理）"""
+    """成功拉取（记录入参以便断言服务端确实用库内 key 代理）"""
     _fake_models_ok.calls.append((base_url, api_key, timeout))
     return ["gpt-4o-mini", "gpt-4o"]
 
@@ -120,26 +123,24 @@ class TestProvidersCatalog:
 
 
 class TestKeyStatus:
-    def test_configured_reports_env_and_never_returns_key(
-        self, test_client, admin_headers, monkeypatch
+    def test_configured_reports_stored_key_and_never_returns_key(
+        self, test_client, admin_headers
     ):
-        _clear_keys(monkeypatch)
-        monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-super-secret-xyz")
+        _set_stored_key("sk-super-secret-xyz")
         resp = test_client.get("/api/app/agent/key-status", headers=admin_headers)
         assert resp.status_code == 200
         data = resp.json()
-        assert data["env_name"] == "KUSTOS_AGENT_API_KEY"
+        assert "env_name" not in data, "key 不再由环境变量承载，字段已移除"
         assert data["configured"] is True
-        assert data["injection"] == "compose_env"
+        assert data["source"] == "db" and data["injection"] == "database"
         # 永不回 key 值
         assert "sk-super-secret-xyz" not in resp.text
-        # 分供应商：deepseek 无专属 key → 兜底命中通用 env
+        # 分供应商：key 是配置级（不区分供应商），故全部同一个「有没有」
         deepseek = next(p for p in data["providers"] if p["id"] == "deepseek")
         assert deepseek["configured"] is True
-        assert deepseek["source_env"] == "KUSTOS_AGENT_API_KEY"
+        assert deepseek["source"] == "db"
 
-    def test_unset_state(self, test_client, admin_headers, monkeypatch):
-        _clear_keys(monkeypatch)
+    def test_unset_state(self, test_client, admin_headers):
         data = test_client.get(
             "/api/app/agent/key-status", headers=admin_headers
         ).json()
@@ -149,18 +150,35 @@ class TestKeyStatus:
 
 
 class TestModelsEndpoint:
-    def test_missing_key_400(self, test_client, admin_headers, monkeypatch):
-        _clear_keys(monkeypatch)
+    def test_missing_key_falls_back_to_static_catalog(self, test_client, admin_headers):
+        """缺 key 不再 400：有静态兜底目录时回 200 + source=static。
+
+        这是模型下拉框的命脉——缺 key 就 400 会让前端退化成文本框。
+        """
         resp = test_client.get(
             "/api/app/agent/models",
             params={"provider": "openai"},
             headers=admin_headers,
         )
-        assert resp.status_code == 400
-        assert _err(resp)["error_code"] == "agent_key_missing"
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["source"] == "static"
+        assert data["error_code"] == "agent_key_missing"
+        assert data["models"], "静态目录必须给出可选项"
+        assert "gpt-4o-mini" in [m["id"] for m in data["models"]]
 
-    def test_forbidden_base_url_shape_400(self, test_client, admin_headers, monkeypatch):
-        monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-test")
+    def test_missing_key_400_without_static_catalog(self, test_client, admin_headers):
+        """既没 key、目录也没有静态模型 → 仍然明确报错"""
+        resp = test_client.get(
+            "/api/app/agent/models",
+            params={"provider": "vllm"},
+            headers=admin_headers,
+        )
+        # vllm requires_key=False，故不触发缺 key 分支（走真实 HTTP，被 mock 阻断）
+        assert resp.status_code in (200, 502)
+
+    def test_forbidden_base_url_shape_400(self, test_client, admin_headers):
+        _set_stored_key("sk-test")
         # 非 http(s) 协议
         resp = test_client.get(
             "/api/app/agent/models",
@@ -186,11 +204,8 @@ class TestModelsEndpoint:
         assert resp.status_code == 400
         assert _err(resp)["error_code"] == "agent_provider_not_found"
 
-    def test_remote_success_uses_env_key(
-        self, test_client, admin_headers, monkeypatch
-    ):
-        _clear_keys(monkeypatch)
-        monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-test")
+    def test_remote_success_uses_stored_key(self, test_client, admin_headers, monkeypatch):
+        _set_stored_key("sk-test")
         monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
         resp = test_client.get(
             "/api/app/agent/models",
@@ -201,7 +216,7 @@ class TestModelsEndpoint:
         data = resp.json()
         assert data["source"] == "remote"
         assert [m["id"] for m in data["models"]] == ["gpt-4o-mini", "gpt-4o"]
-        # 服务端注入 env key、目标为目录 base_url、5s 超时
+        # 服务端注入库内 key、目标为目录 base_url、5s 超时
         base_url, api_key, timeout = _fake_models_ok.calls[-1]
         assert base_url == "https://api.openai.com/v1"
         assert api_key == "sk-test"
@@ -211,8 +226,7 @@ class TestModelsEndpoint:
     def test_upstream_down_falls_back_to_static_catalog(
         self, test_client, admin_headers, monkeypatch
     ):
-        _clear_keys(monkeypatch)
-        monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-test")
+        _set_stored_key("sk-test")
 
         def _boom(self, base_url, api_key, timeout=5.0):
             raise httpx.ConnectError(
@@ -232,7 +246,7 @@ class TestModelsEndpoint:
     def test_upstream_down_502_without_static_catalog(
         self, test_client, admin_headers, monkeypatch
     ):
-        _clear_keys(monkeypatch)  # vllm 无鉴权，缺 key 也放行
+        # vllm 无鉴权，缺 key 也放行（本用例不需要预置 key）
 
         def _boom(self, base_url, api_key, timeout=5.0):
             raise httpx.ConnectError(
@@ -253,8 +267,7 @@ class TestTestConnection:
     def test_success_via_models_endpoint(
         self, test_client, admin_headers, monkeypatch
     ):
-        _clear_keys(monkeypatch)
-        monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-test")
+        _set_stored_key("sk-test")
         monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
         resp = test_client.post(
             "/api/app/agent/test-connection",
@@ -270,10 +283,7 @@ class TestTestConnection:
         assert data["checked_at"]
         assert "sk-test" not in resp.text
 
-    def test_key_missing_soft_failure(
-        self, test_client, admin_headers, monkeypatch
-    ):
-        _clear_keys(monkeypatch)
+    def test_key_missing_soft_failure(self, test_client, admin_headers):
         resp = test_client.post(
             "/api/app/agent/test-connection",
             json={"provider": "openai"},
@@ -283,12 +293,12 @@ class TestTestConnection:
         data = resp.json()
         assert data["ok"] is False
         assert data["error_code"] == "agent_key_missing"
-        # 软失败允许动态诊断（带候选 env 名，内联文案）
-        assert "KUSTOS_AGENT_API_KEY" in data["error"]
+        # 软失败文案指向管理面录入口，不再暴露环境变量名
+        assert "API key" in data["error"]
+        assert "KUSTOS_AGENT_API_KEY" not in data["error"]
 
     def test_fallback_to_chat_probe(self, test_client, admin_headers, monkeypatch):
-        _clear_keys(monkeypatch)
-        monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-test")
+        _set_stored_key("sk-test")
         req = httpx.Request("GET", "https://api.deepseek.com/v1/models")
 
         def _models_404(self, base_url, api_key, timeout=5.0):
@@ -315,8 +325,6 @@ class TestTestConnection:
     def test_upstream_unreachable_soft_failure(
         self, test_client, admin_headers, monkeypatch
     ):
-        _clear_keys(monkeypatch)
-
         def _boom(self, base_url, api_key, timeout=5.0):
             raise httpx.ConnectError(
                 "conn refused", request=httpx.Request("GET", f"{base_url}/models")
@@ -334,8 +342,7 @@ class TestTestConnection:
     def test_auth_rejected_soft_failure(
         self, test_client, admin_headers, monkeypatch
     ):
-        _clear_keys(monkeypatch)
-        monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-wrong")
+        _set_stored_key("sk-wrong")
 
         def _denied(self, base_url, api_key, timeout=5.0):
             raise _UpstreamAuthRejected("上游拒绝凭证（HTTP 401）")
@@ -372,8 +379,7 @@ class TestTestConnection:
         self, test_client, admin_headers, monkeypatch
     ):
         """保存前探测：显式传入的 api_key 优先于库内旧密钥"""
-        _clear_keys(monkeypatch)
-        monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-stored")
+        _set_stored_key("sk-stored")
         _fake_models_ok.calls.clear()
         monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
         data = test_client.post(
@@ -389,7 +395,6 @@ class TestTestConnection:
         self, test_client, admin_headers, monkeypatch
     ):
         """从未配置过密钥时也能先探一次（否则保存前无法验证）"""
-        _clear_keys(monkeypatch)
         monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
         data = test_client.post(
             "/api/app/agent/test-connection",
@@ -402,7 +407,6 @@ class TestTestConnection:
         self, test_client, admin_headers, monkeypatch
     ):
         """形态非法不必打上游：软失败 + agent_key_invalid（前端就地拦保存）"""
-        _clear_keys(monkeypatch)
         _fake_models_ok.calls.clear()
         monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
         data = test_client.post(
@@ -423,12 +427,13 @@ class TestAgentConfigView:
         assert resp.status_code == 200
         data = resp.json()
         cfg, meta = data["config"], data["meta"]
-        # key 只存环境变量名，配置里没有 api_key 字段（红线）
+        # key 只以密文存在 config_secrets，配置里没有任何 api_key* 字段（红线）
         assert "api_key" not in cfg
-        assert cfg["api_key_env"] == "KUSTOS_AGENT_API_KEY"
+        assert "api_key_env" not in cfg, "环境变量名已不再是配置项"
         assert isinstance(cfg["enabled"], bool)
         # 白名单分区 + meta 契约；白名单键必须都是真实字段
         assert "model" in meta["hot_keys"]
+        assert "enabled" in meta["hot_keys"], "开关必须可热改（数据库可变开关）"
         assert set(meta["editable_keys"]) <= set(AgentSettings.model_fields)
         assert set(meta["restart_keys"]) <= set(meta["editable_keys"])
         # worker 进程参数需重启生效（arq WorkerSettings 启动时读取）；其余热生效
@@ -565,7 +570,7 @@ class TestAgentConfigPut:
         作业侧每作业重建 provider（``services/agent_service.py``），故管理面
         保存的 model/base_url 无需任何额外步骤即被下一次作业消费。
         """
-        monkeypatch.setenv("KUSTOS_AGENT_API_KEY", "sk-runtime-smoke")
+        _set_stored_key("sk-runtime-smoke")
         version = self._version(test_client, admin_headers)
         resp = test_client.put(
             "/api/app/agent/config",

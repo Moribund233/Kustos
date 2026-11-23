@@ -496,12 +496,16 @@ def agent_enabled(monkeypatch):
     """开启内置 Agent（kill switch 默认关闭）。
 
     仅 Agent 相关测试显式请求本 fixture；其它测试保持默认关闭，验证 kill switch。
+    ``effective_enabled`` = DB 开关 且 环境天花板未显式关闭，故这里同时清掉
+    ``KUSTOS_AGENT_ENABLED``，否则宿主环境残留的 ``false`` 会让开关失效。
     """
     from app.core.config import get_config
 
+    monkeypatch.delenv("KUSTOS_AGENT_ENABLED", raising=False)
     cfg = get_config().agent
     monkeypatch.setattr(cfg, "enabled", True, raising=False)
     monkeypatch.setattr(cfg, "allowed_base_urls", "", raising=False)
+    assert cfg.effective_enabled is True
     return cfg
 
 

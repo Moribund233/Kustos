@@ -4,14 +4,13 @@
 用项目既有的 ``httpx``，不额外引入 SDK。
 
 安全：``api_key`` 只作为实例属性存在于内存，``__repr__`` 与日志一律脱敏，
-不写入数据库或配置文件；也可由单次请求在内存中携带。
+只在 ``config_secrets`` 里以密文持久化；也可由单次请求在内存中携带。
 未配置时返回 ``NotConfiguredProvider``，作业以明确错误失败而非静默。
 """
 from __future__ import annotations
 
 import json
 import logging
-import os
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol
 
@@ -27,8 +26,8 @@ SYSTEM_PROMPT = (
 
 #: 未配置 provider 的统一文案（作业失败与聊天桥预检共用）
 NOT_CONFIGURED_MSG = (
-    "未配置 LLM provider：设置 KUSTOS_AGENT_ENABLED=1 并让 api_key_env "
-    "指向存放 API key 的环境变量，或在请求中于内存携带 api_key"
+    "未配置 LLM provider：在管理面（Admin console → Agent）填入 API key 并启用 "
+    "Agent，或在请求中于内存携带 api_key"
 )
 
 
@@ -306,38 +305,15 @@ def reset_provider() -> None:
     _provider_override = None
 
 
-def resolve_env_key(provider_id: Optional[str] = None) -> tuple[str, str]:
-    """按候选顺序解析 env key → ``(env_name, key)``；全空 → ``("", "")``。
-
-    候选顺序：provider 目录条目专属环境变量名在前（如 ``KUSTOS_DEEPSEEK_API_KEY``），
-    通用 ``agent.api_key_env`` 兜底——既有部署只注入 ``KUSTOS_AGENT_API_KEY`` 也照常工作。
-    与管理面 ``AgentAdminService.resolve_api_key`` 同一口径（key 只进内存）。
-    """
-    from app.core.config import get_config
-    from app.services.agent.provider_catalog import get_entry
-
-    cfg = get_config().agent
-    names: list[str] = []
-    entry = get_entry(provider_id)
-    if entry:
-        names.extend(entry.key_envs)
-    if cfg.api_key_env:
-        names.append(cfg.api_key_env)
-    for name in dict.fromkeys(n for n in names if n):
-        value = (os.environ.get(name) or "").strip()
-        if value:
-            return name, value
-    return "", ""
-
-
 def get_provider(
     api_key: Optional[str] = None,
     base_url: Optional[str] = None,
     model: Optional[str] = None,
 ) -> ModelProvider:
-    """按优先级取 provider：测试注入 > 请求内存 key > 环境变量（目录候选顺序）。
+    """按优先级取 provider：测试注入 > 请求内存 key > 数据库密文。
 
     仅当拿到非空 key 时构造真实 provider；否则返回 NotConfiguredProvider。
+    key 的唯一持久化来源是 ``config_secrets``（管理面录入），进程环境变量不再承载。
     """
     if _provider_override is not None:
         return _provider_override
@@ -345,11 +321,11 @@ def get_provider(
     from app.services.agent.provider_catalog import get_entry
 
     cfg = get_config().agent
-    # 密钥源链：请求内存 key > env 候选（部署硬约束）> DB 密文（admin 后台录入）。
+    # 密钥源链：请求内存 key > DB 密文（admin 后台录入，主密钥加密）。
     # 解密失败抛 ConfigSecretError（Exception 系）：作业路径由 process_job 的
     # except Exception 捕获落 job.error——不抛 BaseException 系的 HTTP 异常，
     # 否则逃逸后作业僵死到超时回收；HTTP 管理面在服务层转 config_secret_decrypt_failed。
-    key = (api_key or "").strip() or resolve_env_key(cfg.provider)[1]
+    key = (api_key or "").strip()
     if not key:
         from app.core.config_store import get_secret
 

@@ -529,11 +529,40 @@ class TestEnvSourceIsolation:
 
     def test_prefixed_env_still_reaches_section(self):
         """禁用根 env 源不影响各节自带的 KUSTOS_* 前缀变量"""
+        os.environ["KUSTOS_AGENT_MODEL"] = "gpt-env-pinned"
+        reset_module_config_manager()
+        try:
+            config = ConfigManager().config
+            assert config.agent.model == "gpt-env-pinned"
+        finally:
+            os.environ.pop("KUSTOS_AGENT_MODEL", None)
+
+    def test_agent_enabled_env_is_ceiling_not_value(self):
+        """``KUSTOS_AGENT_ENABLED`` 只当天花板，不再写进 ``agent.enabled``。
+
+        ``enabled`` 是数据库里的可变开关；env 若直接落值，就把管理面那个
+        开关钉死了（用户报告的现象：UI 只读、改不动）。
+        """
+        from app.core.config import agent_env_ceiling
+
         os.environ["KUSTOS_AGENT_ENABLED"] = "true"
         reset_module_config_manager()
         try:
             config = ConfigManager().config
-            assert config.agent.enabled is True
+            assert config.agent.enabled is False, "env 不得覆盖 DB 开关的值"
+            assert agent_env_ceiling() is True, "env=true 表示允许，但不等于开启"
+            assert config.agent.effective_enabled is False, "DB 未开启 → 仍禁用"
+        finally:
+            os.environ.pop("KUSTOS_AGENT_ENABLED", None)
+
+    def test_agent_enabled_false_env_overrides_db(self):
+        """env=false 是全局 kill switch：DB 开也不放行"""
+        os.environ["KUSTOS_AGENT_ENABLED"] = "false"
+        reset_module_config_manager()
+        try:
+            config = ConfigManager().config
+            config.agent.enabled = True  # 模拟 DB 里开着
+            assert config.agent.effective_enabled is False
         finally:
             os.environ.pop("KUSTOS_AGENT_ENABLED", None)
 

@@ -105,9 +105,13 @@ async def test_process_job_checkpoints_steps(async_db, async_test_user, async_te
 async def test_process_job_fails_without_provider(
     async_db, async_test_user, async_test_repo, monkeypatch, agent_enabled
 ):
+    from app.core.config_store import invalidate_secret_cache, update_sections
     from app.services.agent import providers
 
     providers.reset_provider()
+    # key 只从 config_secrets 读：清掉库内密文即等价于「从未配置」
+    update_sections({}, secrets={"agent": {"api_key": None}})
+    invalidate_secret_cache()
     monkeypatch.delenv("KUSTOS_AGENT_API_KEY", raising=False)
 
     session = AgentSession(user_id=async_test_user.id, repository_id=async_test_repo.id, title="t")

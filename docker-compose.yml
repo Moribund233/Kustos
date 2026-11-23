@@ -59,10 +59,12 @@ services:
       KUSTOS_GRAFANA_URL: "http://grafana:3000"
       KUSTOS_GRAFANA_SUBPATH: "/grafana"
       KUSTOS_GRAFANA_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-}"
-      # 内置 Agent（key 只经环境变量注入，不写入 config.toml/数据库）
-      KUSTOS_AGENT_ENABLED: "${KUSTOS_AGENT_ENABLED:-false}"
-      KUSTOS_AGENT_API_KEY: "${KUSTOS_AGENT_API_KEY:-}"
-      # 语义检索开关（key 复用上面的 KUSTOS_AGENT_API_KEY；未配 key 时语义自动降级为关键词，
+      # 内置 Agent：开关是数据库里的可变配置（Admin console 可随时切换），
+      # 这里只提供一个**天花板**——显式设为 false 才全局禁用（DB 开也不放行）；
+      # 留空或 true 都由数据库说了算。
+      # LLM key 只存在 config_secrets（管理面录入、加密落库），不再走环境变量。
+      KUSTOS_AGENT_ENABLED: "${KUSTOS_AGENT_ENABLED:-}"
+      # 语义检索开关（embedding key 也由管理面录入数据库；未配 key 时语义自动降级为关键词，
       # search_code 响应的 semantic_used 会如实标记为 false）
       KUSTOS_SEARCH_EMBEDDING_ENABLED: "${KUSTOS_SEARCH_EMBEDDING_ENABLED:-false}"
     volumes:
@@ -117,10 +119,10 @@ services:
       KUSTOS_INIT_DATABASE: "false"
       KUSTOS_STORAGE_REPO_ROOT: /data/repositories
       TZ: Asia/Shanghai
-      # 模型 provider key 仅经环境变量注入（请求可在内存携带 per-request key）
-      KUSTOS_AGENT_ENABLED: "${KUSTOS_AGENT_ENABLED:-false}"
-      KUSTOS_AGENT_API_KEY: "${KUSTOS_AGENT_API_KEY:-}"
-      # 语义检索开关（key 复用上面的 KUSTOS_AGENT_API_KEY；未配 key 时语义自动降级为关键词，
+      # Agent 开关是数据库可变配置；env 只当天花板（false 才全局禁用）
+      # LLM key 存 config_secrets，不再经环境变量注入
+      KUSTOS_AGENT_ENABLED: "${KUSTOS_AGENT_ENABLED:-}"
+      # 语义检索开关（embedding key 也由管理面录入数据库；未配 key 时语义自动降级为关键词，
       # search_code 响应的 semantic_used 会如实标记为 false）
       KUSTOS_SEARCH_EMBEDDING_ENABLED: "${KUSTOS_SEARCH_EMBEDDING_ENABLED:-false}"
     volumes:

@@ -62,7 +62,7 @@ class RoomService:
         try:
             from app.core.config import get_config
 
-            if not get_config().agent.enabled:
+            if not get_config().agent.effective_enabled:
                 return
             from app.services.agent.agent_service import AgentService
 

@@ -151,11 +151,12 @@ async def get_agent_models_endpoint(
     permission: tuple = Depends(check_app_permission),
 ):
     """
-    模型列表（服务端用 env key 代理 ``GET {base_url}/models``，5s 超时）
+    模型列表（服务端用库内 key 代理 ``GET {base_url}/models``，5s 超时）
 
-    不接受请求体 key（不进日志、不进 URL）。失败：``agent_key_missing``(400) /
-    ``agent_base_url_forbidden``(400) / ``agent_models_unavailable``(502，
-    目录有静态兜底时改回 ``source="static"``)。
+    不接受请求体 key（不进日志、不进 URL）。未配置 key 且有静态兜底目录时返回
+    ``source="static"`` + ``error_code="agent_key_missing"``（前端据此禁用模型下拉
+    但仍有选项）；无兜底才 400。其余失败：``agent_base_url_forbidden``(400) /
+    ``agent_models_unavailable``(502，目录有静态兜底时改回 ``source="static"``)。
 
     Returns:
         dict: ``{models: [{id}], source: "remote"|"static", base_url, provider, ...}``
@@ -197,7 +198,7 @@ async def get_agent_key_status_endpoint(
     密钥状态（只回「有没有」；**永不返回 key 值**）
 
     Returns:
-        dict: ``{env_name, configured, injection, providers: [{id, key_env, configured, source_env}]}``
+        dict: ``{configured, injection, source, providers: [{id, key_env, configured}]}``
     """
     return get_agent_admin_service().get_key_status()
 

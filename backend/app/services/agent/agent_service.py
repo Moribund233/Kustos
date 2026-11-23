@@ -120,7 +120,9 @@ class AgentService:
         """
         cfg = get_config().agent
         # kill switch：关闭时拒绝一切作业创建（此前 enabled 从未被读取）
-        if not cfg.enabled:
+        # effective_enabled 同时叠加 KUSTOS_AGENT_ENABLED 天花板：环境变量显式
+        # 关闭时，数据库里写成 true 也不放行。
+        if not cfg.effective_enabled:
             raise AuthorizationException(
                 detail="内置 Agent 未启用", error_code="agent_disabled"
             )
@@ -722,7 +724,7 @@ class AgentService:
         try:
             from app.core.config import get_config
 
-            if not get_config().agent.enabled:
+            if not get_config().agent.effective_enabled:
                 return
             from app.models.repository_member import RepositoryMember
 

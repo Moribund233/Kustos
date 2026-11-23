@@ -60,7 +60,12 @@ class TestOpenAICompatProvider:
 
 class TestProviderFactory:
     def test_no_key_returns_not_configured(self, monkeypatch):
+        from app.core.config_store import invalidate_secret_cache, update_sections
+
         providers.reset_provider()
+        # key 只从 config_secrets 读：清掉库内密文即等价于「从未配置」
+        update_sections({}, secrets={"agent": {"api_key": None}})
+        invalidate_secret_cache()
         monkeypatch.delenv("KUSTOS_AGENT_API_KEY", raising=False)
         assert isinstance(providers.get_provider(), NotConfiguredProvider)
 

@@ -82,6 +82,50 @@ class _SectionDbSource(PydanticBaseSettingsSource):
         return data
 
 
+class _EnvCeilingSource(PydanticBaseSettingsSource):
+    """把某个环境变量从「字段值」降级为「全局天花板」。
+
+    ``KUSTOS_AGENT_ENABLED`` 若按默认规则解析成 ``agent.enabled``，环境变量就
+    把数据库里那个可变开关钉死了（``section_sources`` 判为 ``env``，管理面只读）。
+    这里把该键从环境层摘掉，交给 :func:`agent_env_ceiling` 单独读取：环境变量
+    只表示「允不允许开」，实际开关仍归 ``app_config`` 的 ``agent.enabled``。
+    """
+
+    def __init__(self, inner: PydanticBaseSettingsSource, demoted: str):
+        super().__init__(inner.settings_cls)
+        self._inner = inner
+        self._demoted = demoted
+
+    def get_field_value(self, field, field_name):
+        return self._inner.get_field_value(field, field_name)
+
+    def __call__(self) -> dict:
+        data = dict(self._inner())
+        data.pop(self._demoted, None)
+        return data
+
+
+#: 需要用「环境变量当天花板」语义处理的 (节, 字段)。
+_ENV_CEILING_FIELDS = {("agent", "enabled")}
+
+#: 环境变量名的取反集合：这些变量在 ``section_sources`` 里不算对应键的 env 覆盖。
+_ENV_CEILING_ENV_NAMES = {"KUSTOS_AGENT_ENABLED": ("agent", "enabled")}
+
+
+def agent_env_ceiling() -> Optional[bool]:
+    """``KUSTOS_AGENT_ENABLED`` 作为全局开关（天花板）的取值。
+
+    Returns:
+        ``None`` —— 该变量未设置（或为空串），不做限制，以数据库开关为准；
+        ``True`` —— 允许开启，实际仍由数据库 ``enabled`` 决定；
+        ``False`` —— 全局禁用，无论数据库怎么写都不放行。
+    """
+    raw = (os.environ.get("KUSTOS_AGENT_ENABLED") or "").strip().lower()
+    if not raw:
+        return None
+    return raw in {"1", "true", "yes", "on", "y", "t"}
+
+
 def _db_section_source(settings_cls, section: str):
     """构造 ``app_config[section]`` 的 settings source。
 
@@ -147,6 +191,15 @@ class SectionSettings(BaseSettings):
         # 优先级（高→低）：init kwargs > 环境变量 > app_config[节] > dotenv > 密钥文件
         # DB 层只在 ConfigManager 构造期间激活（_ACTIVE_DB_DATA）：直接实例化
         # 单个配置节 = 环境变量 + 默认值。
+        #
+        # 例外：``_ENV_CEILING_FIELDS`` 里的键（目前只有 agent.enabled）不参与
+        # 环境层覆盖——环境变量对它们只表示「允不允许」，取值归数据库，故从
+        # 环境层副本里摘掉，避免把可变开关钉死成只读。
+        demoted = {
+            key for (section, key) in _ENV_CEILING_FIELDS if section == cls._config_section
+        }
+        if demoted:
+            env_settings = _EnvCeilingSource(env_settings, sorted(demoted)[0])
         sources = (init_settings, env_settings)
         db_source = _db_section_source(settings_cls, cls._config_section)
         if db_source is not None:
@@ -695,13 +748,19 @@ class GitSettings(SectionSettings):
 class AgentSettings(SectionSettings):
     """内置 Agent 配置。
 
-    安全：LLM API key 不落配置/库——此处只保存**环境变量名** ``api_key_env``，
-    运行期从进程环境读取其值；或由请求在内存中携带（``agent_service`` 不持久化）。
+    安全：LLM API key **不落配置**——它只以密文存在 ``config_secrets`` 表里，
+    由管理面录入与轮换，运行期解密使用；请求也可以在内存中携带一次性 key
+    （``agent_service`` 不持久化），此处既无 key 也无「存放 key 的环境变量名」。
+
+    开关语义：``enabled`` 是数据库里的可变开关（管理面可随时切换、热生效），
+    环境变量 ``KUSTOS_AGENT_ENABLED`` 只作**全局天花板**——未设置或为真时以
+    数据库为准，显式关闭时无论数据库怎么写都不放行（见
+    :func:`agent_env_ceiling` 与 :attr:`effective_enabled`）。
     """
     _config_section: ClassVar[str] = "agent"
     model_config = SettingsConfigDict(env_prefix="KUSTOS_AGENT_")
 
-    enabled: bool = Field(default=False, description="是否启用内置 Agent（kill switch：关闭时拒绝一切作业创建）")
+    enabled: bool = Field(default=False, description="是否启用内置 Agent（数据库开关；受 KUSTOS_AGENT_ENABLED 天花板约束）")
     provider: str = Field(default="openai", description="模型 provider 适配器（OpenAI 兼容 /chat/completions）")
     base_url: str = Field(default="https://api.openai.com/v1", description="模型 API base_url（配置级，管理员可信）")
     allowed_base_urls: str = Field(
@@ -714,10 +773,6 @@ class AgentSettings(SectionSettings):
         ),
     )
     model: str = Field(default="gpt-4o-mini", description="默认模型名")
-    api_key_env: str = Field(
-        default="KUSTOS_AGENT_API_KEY",
-        description="存放 API key 的环境变量名（不是 key 本身）",
-    )
     max_steps: int = Field(default=8, ge=1, le=50, description="单次作业最大工具循环步数")
     max_tokens: int = Field(default=1024, ge=1, description="单次模型调用最大输出 token")
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
@@ -796,6 +851,17 @@ class AgentSettings(SectionSettings):
             "即判定执行中断并回收为失败（终态写入为 CAS，不会覆盖既有结果）；0=关闭回收"
         ),
     )
+
+    @property
+    def effective_enabled(self) -> bool:
+        """实际是否放行 Agent：数据库开关 **且** 环境变量天花板未关闭。
+
+        所有门禁都应读这个属性而不是 ``enabled``——环境变量在天花板位显式关闭时，
+        数据库里写成 true 也不得放行。
+        """
+        if not self.enabled:
+            return False
+        return agent_env_ceiling() is not False
 
 
 class SentrySettings(SectionSettings):

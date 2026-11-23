@@ -6,8 +6,8 @@
 不在调用点散落 if/else。
 
 安全红线：目录只记录**环境变量名**（``key_env`` / ``key_envs``），
-任何环节不出现 key 值；``key_envs`` 为有序候选，首个非空者生效，
-末位统一回落到 ``agent.api_key_env``（既有部署只注入 ``KUSTOS_AGENT_API_KEY`` 也能用）。
+任何环节不出现 key 值。这些变量名现在只作展示与审计参考——LLM key 的唯一
+持久化来源是 ``config_secrets`` 表里的密文（管理面录入），运行期不再读环境变量。
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ class ProviderCatalogEntry:
     id: str
     label: str
     base_url: str
-    #: 有序候选环境变量名（首个非空生效）
+    #: 历史环境变量名（仅展示/审计；运行期 key 只从 config_secrets 读）
     key_envs: Tuple[str, ...] = ()
     #: False = 本地/无鉴权端点（Ollama/vLLM），未注入 key 也允许探测
     requires_key: bool = True
