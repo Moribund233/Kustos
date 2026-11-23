@@ -535,8 +535,14 @@ class AgentAdminService:
         self,
         provider: Optional[str] = None,
         base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """``GET /api/app/agent/models`` 响应：服务端用库内 key 代理拉取上游 ``/models``。
+        """``GET/POST /api/app/agent/models`` 响应：服务端用库内 key 代理拉取上游 ``/models``。
+
+        ``api_key`` 非空时改用它（用户刚填入、尚未落库的明文），与
+        ``test_connection`` 的一次性密钥同语义：只在本次请求内存存在，不落库、
+        不进日志。没有它，「密钥验证通过」与「模型列表可选」之间就是断的——
+        ``/models`` 只读库内密文，新填的 key 在保存前拿不到任何选项。
 
         失败路径：缺 key → 有静态兜底目录则回 ``source="static"`` +
         ``error_code="agent_key_missing"``（前端据此禁用模型下拉但仍有选项），
@@ -545,7 +551,20 @@ class AgentAdminService:
         """
         entry, target = self._resolve_target(provider, base_url)
         requires_key = entry.requires_key if entry else True
-        hit = self.resolve_api_key(entry)
+
+        one_shot = (api_key or "").strip()
+        if one_shot:
+            # 显式传入优先于库内密文：探的是用户刚填入、尚未保存的那一条
+            try:
+                one_shot = _validate_api_key(one_shot)
+            except HttpStatusException as exc:
+                raise ValidationException(
+                    exc.detail, error_code="agent_key_invalid"
+                ) from exc
+            hit: Optional[Tuple[str, str]] = ("request", one_shot)
+        else:
+            hit = self.resolve_api_key(entry)
+
         if requires_key and hit is None:
             if entry and entry.models:
                 return {
@@ -571,7 +590,33 @@ class AgentAdminService:
                 "source": "remote",
                 "base_url": target,
                 "provider": entry.id if entry else None,
+                # 用了本次传入的密钥时标注出来，便于前端区分选项来自哪条凭证
+                **({"key_source": "request"} if one_shot else {}),
             }
+        except _UpstreamAuthRejected as exc:
+            # 用户刚填的密钥被上游拒绝：这是关于这条凭证的确定结论，不能降级成
+            # 「模型列表不可用」——否则前端会把「密钥错」显示成「上游挂了」。
+            if one_shot:
+                raise ValidationException(
+                    str(exc), error_code="agent_key_invalid"
+                ) from exc
+            detail = self._sanitize(exc, api_key)
+            if entry and entry.models:
+                logger.warning(
+                    "agent /models 凭证被拒，回退静态目录 provider=%s err=%s",
+                    entry.id, detail,
+                )
+                return {
+                    "models": [{"id": m} for m in entry.models],
+                    "source": "static",
+                    "base_url": target,
+                    "provider": entry.id,
+                    "error_code": "agent_upstream_auth_rejected",
+                    "error": detail,
+                }
+            raise HttpStatusException(
+                status_code=502, detail=detail, error_code="agent_upstream_auth_rejected"
+            ) from exc
         except Exception as exc:  # noqa: BLE001 — 统一转错误码/静态兜底
             detail = self._sanitize(exc, api_key)
             if entry and entry.models:

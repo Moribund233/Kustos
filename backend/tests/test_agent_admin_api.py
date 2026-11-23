@@ -263,6 +263,104 @@ class TestModelsEndpoint:
         assert _err(resp)["error_code"] == "agent_models_unavailable"
 
 
+class TestModelsWithOneShotKey:
+    """``POST /api/app/agent/models``：用尚未落库的密钥取模型列表。
+
+    这条链路是「密钥验证通过」到「模型下拉可选」的唯一通道：GET 只认库内密文，
+    新填的 key 在保存前拿不到任何选项。
+    """
+
+    def test_one_shot_key_lists_models_without_stored_key(
+        self, test_client, admin_headers, monkeypatch
+    ):
+        """库里没有密钥，仅凭请求体里的密钥就能拿到列表（保存前即可选型）"""
+        _fake_models_ok.calls.clear()
+        monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
+        resp = test_client.post(
+            "/api/app/agent/models",
+            json={"provider": "xiaomi", "api_key": "sk-typed-now"},
+            headers=admin_headers,
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["source"] == "remote"
+        assert [m["id"] for m in data["models"]] == ["gpt-4o-mini", "gpt-4o"]
+        # 用的是本次传入的密钥，且目标端点是目录值
+        base_url, api_key, _ = _fake_models_ok.calls[-1]
+        assert base_url == "https://api.xiaomimimo.com/v1"
+        assert api_key == "sk-typed-now"
+        assert data["key_source"] == "request"
+        # 密钥永不回显
+        assert "sk-typed-now" not in resp.text
+
+    def test_one_shot_key_overrides_stored_key(
+        self, test_client, admin_headers, monkeypatch
+    ):
+        _set_stored_key("sk-stored")
+        _fake_models_ok.calls.clear()
+        monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
+        test_client.post(
+            "/api/app/agent/models",
+            json={"provider": "openai", "api_key": "sk-typed-now"},
+            headers=admin_headers,
+        )
+        assert _fake_models_ok.calls[-1][1] == "sk-typed-now"
+
+    def test_without_key_still_uses_stored_key(
+        self, test_client, admin_headers, monkeypatch
+    ):
+        """不传 api_key 时行为与 GET 完全一致（向后兼容）"""
+        _set_stored_key("sk-stored")
+        _fake_models_ok.calls.clear()
+        monkeypatch.setattr(AgentAdminService, "_http_get_models", _fake_models_ok)
+        data = test_client.post(
+            "/api/app/agent/models",
+            json={"provider": "openai"},
+            headers=admin_headers,
+        ).json()
+        assert _fake_models_ok.calls[-1][1] == "sk-stored"
+        assert "key_source" not in data
+
+    def test_one_shot_key_malformed_400(self, test_client, admin_headers):
+        """形态非法（非可打印 ASCII）就地 400，不打上游"""
+        resp = test_client.post(
+            "/api/app/agent/models",
+            json={"provider": "xiaomi", "api_key": "密钥中文"},
+            headers=admin_headers,
+        )
+        assert resp.status_code == 400
+        assert _err(resp)["error_code"] == "agent_key_invalid"
+
+    def test_one_shot_key_rejected_by_upstream_400(
+        self, test_client, admin_headers, monkeypatch
+    ):
+        """上游拒绝这把新密钥时要报「密钥无效」，不能含糊成「模型不可用」"""
+
+        def _denied(self, base_url, api_key, timeout=5.0):
+            raise _UpstreamAuthRejected("上游拒绝凭证（HTTP 401）")
+
+        monkeypatch.setattr(AgentAdminService, "_http_get_models", _denied)
+        resp = test_client.post(
+            "/api/app/agent/models",
+            json={"provider": "xiaomi", "api_key": "sk-wrong"},
+            headers=admin_headers,
+        )
+        assert resp.status_code == 400
+        assert _err(resp)["error_code"] == "agent_key_invalid"
+
+    def test_requires_auth(self, test_client):
+        resp = test_client.post("/api/app/agent/models", json={"provider": "openai"})
+        assert resp.status_code == 401
+
+    def test_non_admin_denied(self, test_client, auth_headers):
+        resp = test_client.post(
+            "/api/app/agent/models",
+            json={"provider": "openai"},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 403
+
+
 class TestTestConnection:
     def test_success_via_models_endpoint(
         self, test_client, admin_headers, monkeypatch

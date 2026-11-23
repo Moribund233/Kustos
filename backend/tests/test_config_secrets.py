@@ -250,11 +250,13 @@ class TestAgentKeyApi:
             "/api/app/agent/key-status", headers=admin_headers
         ).json()
         assert status["source"] == "db" and status["injection"] == "database"
-        # 运行期解析到的也是库内那个，而不是 env
+        # 运行期解析到的也是库内那个，而不是 env。
+        # 密钥是私有属性（``_api_key``，日志与 repr 一律脱敏），不能按公开属性断言；
+        # 改用唯一真正消费它的路径——构造出的鉴权头——来验证实际生效的是哪条密钥。
         from app.services.agent.providers import get_provider
 
         provider = get_provider()
-        assert getattr(provider, "api_key", None) == "sk-from-db"
+        assert provider._headers()["Authorization"] == "Bearer sk-from-db"
 
     def test_clear_api_key(self, test_client, admin_headers, monkeypatch):
         monkeypatch.delenv("KUSTOS_AGENT_API_KEY", raising=False)

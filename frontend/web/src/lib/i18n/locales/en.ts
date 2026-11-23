@@ -784,6 +784,8 @@ export default {
     agentKeyUnverified: "Could not verify right now ({{reason}}). You can still save; auth errors will surface in a run.",
     agentApiKeyHint: "The key is stored encrypted and is the only source (no environment variable is read); it is verified against the provider before saving.",
     agentModelNeedsKey: "verify a key first",
+    agentModelLoading: "loading model list",
+    agentModelNoOptions: "this provider returned no models",
     agentProbe: "Test connection",
     agentProbeOk: "Reachable · {{ms}} ms",
     agentProbeFailed: "Connection failed",

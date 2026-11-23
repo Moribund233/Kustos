@@ -784,6 +784,8 @@ export default {
     agentKeyUnverified: "暂时没验证成功（{{reason}}），可先保存；对话时若鉴权失败会再报错。",
     agentApiKeyHint: "密钥只以密文落库，是 key 的唯一来源（不再读环境变量）；保存前会先用它真打一次上游。",
     agentModelNeedsKey: "需先验证密钥",
+    agentModelLoading: "正在拉取模型列表",
+    agentModelNoOptions: "该供应商没有返回可用模型",
     agentProbe: "测试连接",
     agentProbeOk: "连通 · {{ms}} ms",
     agentProbeFailed: "连接失败",

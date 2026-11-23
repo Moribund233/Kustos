@@ -619,18 +619,35 @@ export interface paths {
         };
         /**
          * Get Agent Models Endpoint
-         * @description 模型列表（服务端用 env key 代理 ``GET {base_url}/models``，5s 超时）
+         * @description 模型列表（服务端用库内 key 代理 ``GET {base_url}/models``，5s 超时）
          *
-         *     不接受请求体 key（不进日志、不进 URL）。失败：``agent_key_missing``(400) /
-         *     ``agent_base_url_forbidden``(400) / ``agent_models_unavailable``(502，
-         *     目录有静态兜底时改回 ``source="static"``)。
+         *     不接受请求体 key（不进日志、不进 URL）。未配置 key 且有静态兜底目录时返回
+         *     ``source="static"`` + ``error_code="agent_key_missing"``（前端据此禁用模型下拉
+         *     但仍有选项）；无兜底才 400。其余失败：``agent_base_url_forbidden``(400) /
+         *     ``agent_models_unavailable``(502，目录有静态兜底时改回 ``source="static"``)。
+         *
+         *     要连同**尚未落库**的密钥一起取列表，用 ``POST`` 版本。
          *
          *     Returns:
          *         dict: ``{models: [{id}], source: "remote"|"static", base_url, provider, ...}``
          */
         get: operations["get_agent_models_endpoint_api_app_agent_models_get"];
         put?: never;
-        post?: never;
+        /**
+         * Post Agent Models Endpoint
+         * @description 模型列表（按请求体内的一次性密钥）
+         *
+         *     与 GET 同义，区别是允许直接带上用户刚输入、尚未保存的密钥——否则「密钥
+         *     验证通过」与「模型列表可用」之间是断的：/models 只认库内密文，新填的 key
+         *     在保存前拿不到任何选项。
+         *
+         *     密钥走请求体而非 query，且 ``api_key`` 只在本请求内存使用，不进日志。
+         *
+         *     Returns:
+         *         dict: 同 ``GET /api/app/agent/models``；``source="request"`` 表示用的是
+         *         本次传入的密钥
+         */
+        post: operations["post_agent_models_endpoint_api_app_agent_models_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -654,6 +671,9 @@ export interface paths {
          *     连通性结果软失败（``200 + ok=false + error_code``，前端内联渲染）；
          *     仅输入非法（base_url 形态 / 未知 provider）返回 400。
          *
+         *     传 ``api_key`` 时用它替代 env/DB 解析出的密钥探活（不落库、不进日志），
+         *     使前端能在**保存前**校验刚填入的 key——否则探的永远是库里那条旧密钥。
+         *
          *     Returns:
          *         dict: ``{ok, base_url, model, latency_ms, checked_at, source?, error_code?, error?}``
          */
@@ -676,7 +696,7 @@ export interface paths {
          * @description 密钥状态（只回「有没有」；**永不返回 key 值**）
          *
          *     Returns:
-         *         dict: ``{env_name, configured, injection, providers: [{id, key_env, configured, source_env}]}``
+         *         dict: ``{configured, injection, source, providers: [{id, key_env, configured}]}``
          */
         get: operations["get_agent_key_status_endpoint_api_app_agent_key_status_get"];
         put?: never;
@@ -6289,6 +6309,27 @@ export interface components {
              */
             clear_api_key: boolean;
         };
+        /**
+         * AgentModelsRequest
+         * @description 模型发现请求（POST 体：与 GET 同义，但允许携带一次性密钥）
+         */
+        AgentModelsRequest: {
+            /**
+             * Provider
+             * @description 目录 provider id
+             */
+            provider?: string | null;
+            /**
+             * Base Url
+             * @description 覆盖 base_url（配置级校验，优先于 provider 目录值）
+             */
+            base_url?: string | null;
+            /**
+             * Api Key
+             * @description 一次性密钥（仅本次请求在内存使用，不落库）——用于验证刚填入但尚未保存的 key 时顺带取模型列表
+             */
+            api_key?: string | null;
+        };
         /** ApprovalRequest */
         ApprovalRequest: {
             /**
@@ -7984,6 +8025,11 @@ export interface components {
              * @description 探活模型；缺省取 agent.model
              */
             model?: string | null;
+            /**
+             * Api Key
+             * @description 一次性探测密钥（仅本次请求在内存使用，不落库）——用于保存前验证用户刚填入但尚未保存的 key
+             */
+            api_key?: string | null;
         };
         /** UpdateBuildRequest */
         UpdateBuildRequest: {
@@ -8833,6 +8879,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_agent_models_endpoint_api_app_agent_models_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentModelsRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

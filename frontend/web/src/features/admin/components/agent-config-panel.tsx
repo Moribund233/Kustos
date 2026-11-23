@@ -159,13 +159,38 @@ export function AgentConfigPanel() {
   const draftBaseUrl = draft.base_url ?? String(config.base_url ?? "");
   const debouncedBaseUrl = useDebouncedValue(draftBaseUrl, 400);
 
+  /**
+   * 已通过验证的密钥参与模型发现。
+   *
+   * 这条是「验证通过」与「模型可选」之间唯一的连接点：`/models` 只认库内密文，
+   * 而用户刚填的密钥在保存前并不在库里。不把这条明文一起送过去，验证成功也只
+   * 能证明凭证有效，拿不到任何选项，下拉照样是灰的——正是修复前的断裂点。
+   *
+   * 密钥本身不进 query key（避免明文落到 devtools 快照里），只用「是否已验证」
+   * 参与键：状态从 checking 翻到 ok 时键变化，查询自然重发。
+   */
+  const [keyProbe, setKeyProbe] = useState<
+    { status: "checking" | "ok" | "fail"; result?: AgentProbeResult } | null
+  >(null);
+  const keyVerified = keyProbe?.status === "ok";
+  const debouncedApiKey = useDebouncedValue(apiKey.trim(), 800);
+  const verifiedApiKey = keyVerified ? debouncedApiKey : undefined;
+
   const modelsQuery = useApiQuery({
-    queryKey: ["admin", "agent", "models", draftProvider, debouncedBaseUrl],
+    queryKey: [
+      "admin",
+      "agent",
+      "models",
+      draftProvider,
+      debouncedBaseUrl,
+      keyVerified,
+    ],
     queryFn: () =>
       fetchAgentModels({
         provider: draftProvider,
         // 空串会被后端当作"显式传入"，传 undefined 让它回落到目录/当前配置
         baseUrl: debouncedBaseUrl.trim() || undefined,
+        apiKey: verifiedApiKey,
       }),
     enabled: Boolean(configQuery.data) && Boolean(draftProvider),
   });
@@ -268,12 +293,10 @@ export function AgentConfigPanel() {
    *
    * 形态校验只能挡掉中文句子这类明显异物；抄错一位、粘漏一段同样能存进
    * `config_secrets`，要到发起对话才暴露。所以输完（去抖 800ms）就拿这个
-   * 未落库的密钥真实打一次上游，结果只用来提示、不写库。
+   * 未落库的密钥真实打一次上游，结果既用来提示、也用来解锁模型下拉。
+   *
+   * 状态 `keyProbe` 定义在模型发现之前——它参与那条查询的键与入参。
    */
-  const [keyProbe, setKeyProbe] = useState<
-    { status: "checking" | "ok" | "fail"; result?: AgentProbeResult } | null
-  >(null);
-  const debouncedApiKey = useDebouncedValue(apiKey.trim(), 800);
   // 同一个 key 在不同供应商下结论可能相反，去重键要带上端点
   const probeKey = `${draftProvider}|${debouncedBaseUrl}|${debouncedApiKey}`;
   const probedKeyRef = useRef("");
@@ -361,13 +384,17 @@ export function AgentConfigPanel() {
   /**
    * 模型下拉的解锁条件：手上有一个**已验证可用**的密钥。
    *
-   * 两种算数的情况：刚填进去的密钥刚探活成功，或者没填新密钥但库里已存着一条
-   * （那条是上次保存前验证过才写进去的）。只填不验、验失败、或压根没有密钥时
-   * 都锁住——模型名要拿着密钥去上游 `/models` 才算数，先让用户选一个再失败，
-   * 等于把错误推迟到对话时才暴露。
+   * 三条算数的路径：自动探活成功、手动「测试连接」成功、或没填新密钥但库里
+   * 已存着一条（那条是上次保存前验证过才写进去的）。只填不验、验失败、或压根
+   * 没有密钥时都锁住——模型名要拿着密钥去上游 `/models` 才算数，先让用户选一个
+   * 再失败，等于把错误推迟到对话时才暴露。
+   *
+   * 手动测试曾经不影响这里：它只渲染下方那行延迟结果，用户看着「连通」却还是
+   * 一个灰掉的下拉，无从知道两者用的是同一把钥匙。
    */
   const keyAvailable =
     keyProbe?.status === "ok" ||
+    probe?.ok === true ||
     (!apiKey.trim() && Boolean(keyState.configured));
 
   /** 不需要密钥的供应商（本地 ollama / vllm）不该被这条规则牵连。 */
@@ -385,6 +412,21 @@ export function AgentConfigPanel() {
     ? modelsQuery.data.models
     : (providerEntry?.models ?? []);
 
+  /**
+   * 下拉被禁用时的一句话原因。
+   *
+   * 两个锁要分开说：`modelLocked` 是缺一把已验证的密钥；候选为空是另一回事
+   * （正在拉列表、或这家供应商一个模型都没给）。以前只有前者有提示，后者表现为
+   * 一个没有任何说明的灰框——用户会误判成「密钥又没生效」。
+   */
+  const modelDisabledHint = modelLocked
+    ? t("admin.agentModelNeedsKey")
+    : modelOptions.length
+      ? undefined
+      : modelsQuery.isPending
+        ? t("admin.agentModelLoading")
+        : t("admin.agentModelNoOptions");
+
   const renderField = (key: string) => (
     <ConfigField
       key={key}
@@ -395,8 +437,8 @@ export function AgentConfigPanel() {
       restart={restartKeys.has(key)}
       providers={toProviderOptions(providersQuery.data ?? [])}
       modelOptions={modelOptions}
-      disabled={key === "model" && modelLocked}
-      disabledHint={key === "model" && modelLocked ? t("admin.agentModelNeedsKey") : undefined}
+      disabled={key === "model" && (modelLocked || !modelOptions.length)}
+      disabledHint={key === "model" ? modelDisabledHint : undefined}
       onChange={(next) =>
         key === "provider" ? onProviderChange(next) : setDraft((prev) => ({ ...prev, [key]: next }))
       }

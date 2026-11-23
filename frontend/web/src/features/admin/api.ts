@@ -549,15 +549,30 @@ export async function fetchAgentProviders(): Promise<AgentProvider[]> {
   return ((body as unknown as { providers?: AgentProvider[] }).providers ?? []);
 }
 
-/** 上游模型列表；失败时后端可能回落到目录里的静态兜底（source="static"）。 */
+/** 上游模型列表；失败时后端可能回落到目录里的静态兜底（source="static"）。
+ *
+ * 传 ``apiKey`` 时走 ``POST /api/app/agent/models``，用用户刚填入、尚未保存的
+ * 密钥取列表——``GET`` 版本只认库内密文，新填的 key 在保存前拿不到任何选项。
+ */
 export async function fetchAgentModels(params: {
   provider?: string;
   baseUrl?: string;
+  /** 一次性密钥：仅本次请求在内存使用，不落库 */
+  apiKey?: string;
 }): Promise<{ models: string[]; source: string }> {
   const body = unwrap(
-    await api.GET("/api/app/agent/models", {
-      params: { query: { provider: params.provider, base_url: params.baseUrl } },
-    }),
+    params.apiKey
+      ? // 一次性密钥走 POST 体：不进 URL、不进访问日志
+        await api.POST("/api/app/agent/models", {
+          body: {
+            provider: params.provider || null,
+            base_url: params.baseUrl || null,
+            api_key: params.apiKey,
+          },
+        })
+      : await api.GET("/api/app/agent/models", {
+          params: { query: { provider: params.provider, base_url: params.baseUrl } },
+        }),
   );
   const raw = (body as unknown as { models?: { id?: string }[] }).models ?? [];
   return {

@@ -11,7 +11,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, Query
 from pydantic import BaseModel, Field
@@ -140,7 +140,56 @@ async def list_agent_providers_endpoint(
     return get_agent_admin_service().list_providers()
 
 
-@router.get("/api/app/agent/models")
+class AgentModelsRequest(BaseModel):
+    """模型发现请求（POST 体：与 GET 同义，但允许携带一次性密钥）"""
+
+    provider: Optional[str] = Field(default=None, description="目录 provider id")
+    base_url: Optional[str] = Field(
+        default=None, description="覆盖 base_url（配置级校验，优先于 provider 目录值）"
+    )
+    api_key: Optional[str] = Field(
+        default=None,
+        max_length=4096,
+        description=(
+            "一次性密钥（仅本次请求在内存使用，不落库）——"
+            "用于验证刚填入但尚未保存的 key 时顺带取模型列表"
+        ),
+    )
+
+
+class AgentModelItem(BaseModel):
+    """单个模型条目（上游返回 ``{id: ...}`` 对象的原样投影）"""
+
+    id: str
+
+
+class AgentModelsResponse(BaseModel):
+    """模型列表响应。
+
+    失败路径同样是 200：``source="static"`` 表示回落到目录里的静态兜底，
+    此时 ``error_code`` 说明为什么没拿到远端结果，前端据此决定下拉是否可用。
+    """
+
+    models: List[AgentModelItem] = Field(default_factory=list)
+    source: str = Field(description="remote（上游实时）/ static（目录兜底）")
+    base_url: Optional[str] = None
+    provider: Optional[str] = None
+    error_code: Optional[str] = Field(
+        default=None, description="兜底原因的稳定错误码（agent_key_missing 等）"
+    )
+    error: Optional[str] = Field(default=None, description="脱敏后的说明，不含密钥")
+    key_source: Optional[str] = Field(
+        default=None, description="request 表示用了本次传入的一次性密钥"
+    )
+
+
+@router.get(
+    "/api/app/agent/models",
+    response_model=AgentModelsResponse,
+    # 空值不落进响应体：``key_source`` 只在真用了请求内密钥时才出现，
+    # 否则 GET 的既有形状会凭空多出 ``"key_source": null``。
+    response_model_exclude_none=True,
+)
 async def get_agent_models_endpoint(
     provider: Optional[str] = Query(
         None, description="目录 provider id（未知 id → agent_provider_not_found）"
@@ -158,10 +207,41 @@ async def get_agent_models_endpoint(
     但仍有选项）；无兜底才 400。其余失败：``agent_base_url_forbidden``(400) /
     ``agent_models_unavailable``(502，目录有静态兜底时改回 ``source="static"``)。
 
+    要连同**尚未落库**的密钥一起取列表，用 ``POST`` 版本。
+
     Returns:
         dict: ``{models: [{id}], source: "remote"|"static", base_url, provider, ...}``
     """
     return await get_agent_admin_service().get_models(provider=provider, base_url=base_url)
+
+
+@router.post(
+    "/api/app/agent/models",
+    response_model=AgentModelsResponse,
+    response_model_exclude_none=True,
+)
+async def post_agent_models_endpoint(
+    payload: AgentModelsRequest = Body(...),
+    permission: tuple = Depends(check_app_permission),
+):
+    """
+    模型列表（按请求体内的一次性密钥）
+
+    与 GET 同义，区别是允许直接带上用户刚输入、尚未保存的密钥——否则「密钥
+    验证通过」与「模型列表可用」之间是断的：/models 只认库内密文，新填的 key
+    在保存前拿不到任何选项。
+
+    密钥走请求体而非 query，且 ``api_key`` 只在本请求内存使用，不进日志。
+
+    Returns:
+        dict: 同 ``GET /api/app/agent/models``；``source="request"`` 表示用的是
+        本次传入的密钥
+    """
+    return await get_agent_admin_service().get_models(
+        provider=payload.provider,
+        base_url=payload.base_url,
+        api_key=payload.api_key,
+    )
 
 
 @router.post("/api/app/agent/test-connection")
