@@ -129,11 +129,17 @@ class RealtimeBus:
         复用 ``utils.redis_client`` 的重连冷却节奏——Redis 启动时不可达、
         之后恢复的场景下，下一次 ``publish`` 即重建订阅，无需重启进程；
         冷却窗内不重复尝试，避免 Redis 持续不可达时每个请求都建连。
+
+        ``_last_start_attempt`` 的初值 ``0.0`` 表示「从未尝试过」，必须按真值
+        判断——否则机器/容器开机不足一个冷却窗时 ``monotonic() - 0.0`` 也小于
+        冷却窗，首次发布就会被误挡掉（与 ``redis_client`` 的守卫写法保持一致）。
         """
         if self._running:
             return
         now = time.monotonic()
-        if now - self._last_start_attempt < redis_client.reconnect_cooldown():
+        if self._last_start_attempt and (
+            now - self._last_start_attempt
+        ) < redis_client.reconnect_cooldown():
             return
         self._last_start_attempt = now
         try:
