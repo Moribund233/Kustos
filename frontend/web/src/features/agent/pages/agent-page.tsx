@@ -1,9 +1,11 @@
 import {
   AlertTriangle,
+  BarChart3,
   Bot,
   Check,
   FileDiff,
   FileText,
+  Info,
   PenLine,
   Plus,
   Search,
@@ -19,9 +21,32 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 
-import { Lamp, SectionHead, StatusPill, ToneAvatar, type Tone } from "@/components/kit/kit";
+import {
+  FactList,
+  Lamp,
+  RailBlock,
+  SectionHead,
+  Stage,
+  StatusPill,
+  ToneAvatar,
+  type DockTab,
+  type Tone,
+} from "@/components/kit/kit";
 import { SkeletonRows } from "@/components/kit/skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  abbreviatedTokens,
+  sumUsage,
+  usageShares,
+  type SessionUsage,
+} from "@/features/agent/lib/session-usage";
 import type { AgentRun, RunStatus, RunStep, ToolStep } from "@/features/agent/types";
 import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
@@ -36,6 +61,10 @@ import { useRepoStore } from "@/stores/repo-store";
  * 左栏是会话列表（按最近一次发言排序），右栏是对话流：每轮发言是一张气泡，
  * 工具轨迹只跟当前这一轮，底部常驻输入框。同一会话的后续发言带
  * ``session_id`` 复用 AgentSession，模型侧凭会话摘要续接上下文。
+ *
+ * 用量按**会话**统计，不按轮：同一会话每轮都要重塞会话摘要，逐轮显示只会给出
+ * 一串递增的单轮数字，读者反而拿不到「这次对话总共花了多少」。因此单轮用量
+ * 收进右缘 dock（与 Code / PR 同款的 Stage 浮层），点开弹窗看逐轮明细。
  *
  * 审批只出现在真的发生写操作时（写工具 ``requires_approval``）：后端把作业
  * 停在 ``awaiting_approval``，详情里挂出待批调用，前端在此处渲染确认卡。
@@ -82,6 +111,8 @@ interface Conversation {
   title: string;
   turns: AgentJobDto[];
   latest: AgentJobDto;
+  /** 整个会话的用量合计（不是单轮）。 */
+  usage: SessionUsage;
   /** 还有作业在推进（含停在审批闸门）。 */
   active: boolean;
   /** 停在审批闸门上的那一轮；无则 null。 */
@@ -276,6 +307,24 @@ function formatDuration(started: string | null, finished: string | null): string
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
 }
 
+/** 单轮耗时（秒）：未开跑记 0，跑着按「到现在」算。 */
+function elapsedSeconds(started: string | null, finished: string | null): number {
+  if (!started) return 0;
+  const end = finished ? new Date(finished).getTime() : Date.now();
+  return Math.max(0, Math.floor((end - new Date(started).getTime()) / 1000));
+}
+
+/** 作业 DTO → 用量聚合的输入。 */
+function jobUsage(job: AgentJobDto) {
+  return {
+    prompt_tokens: job.prompt_tokens,
+    completion_tokens: job.completion_tokens,
+    cached_tokens: job.cached_tokens,
+    duration_seconds: elapsedSeconds(job.started_at, job.finished_at),
+    status: job.status,
+  };
+}
+
 /** 会话标题：首轮提问的首行。 */
 function headline(prompt: string): string {
   return (prompt.split("\n")[0] ?? "").slice(0, 48) || i18n.t("agent.untitledRun");
@@ -311,11 +360,6 @@ function mapJob(dto: AgentJobDto, repoName: string, steps: RunStep[] = []): Agen
   };
 }
 
-/** 千分位缩写：14352 → 14.4k。 */
-function k(value: number): string {
-  return `${(value / 1000).toFixed(1)}k`;
-}
-
 /** 进行中 = 会继续消耗配额、可能需要决策的运行。 */
 function isActive(run: AgentRun): boolean {
   return isActiveStatus(run.status);
@@ -348,6 +392,7 @@ function groupConversations(jobs: AgentJobDto[]): Conversation[] {
       title: headline(turns[0]?.prompt ?? latest.prompt),
       turns,
       latest,
+      usage: sumUsage(turns.map((job) => jobUsage(job))),
       active: turns.some((job) => isActiveStatus(job.status)),
       awaiting: turns.find((job) => job.status === "awaiting_approval") ?? null,
     });
@@ -368,6 +413,8 @@ export function AgentPage() {
   const [draft, setDraft] = useState("");
   /** 正在起草一条全新对话（不续接任何会话）。 */
   const [fresh, setFresh] = useState(false);
+  /** 用量明细弹窗。 */
+  const [usageOpen, setUsageOpen] = useState(false);
 
   const jobsQuery = useApiQuery<AgentJobDto[]>({
     queryKey: ["agent-jobs", repo?.id ?? ""],
@@ -440,7 +487,7 @@ export function AgentPage() {
 
   if (!repo) {
     return (
-      <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1560px] flex-col px-[34px] pt-[30px] pb-6">
+      <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1680px] flex-col px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-6">
         <div className="border-edge-2 bg-ink-900/60 grid min-h-[600px] flex-1 place-items-center rounded-[14px] border">
           <div className="text-muted-2 flex flex-col items-center gap-2.5 text-center">
             <Bot className="text-faint size-7" aria-hidden="true" />
@@ -455,8 +502,25 @@ export function AgentPage() {
   const awaitingCount = conversations.filter((item) => item.awaiting).length;
   const activeCount = conversations.filter((item) => item.active).length;
 
+  const dock: DockTab[] = [
+    {
+      id: "usage",
+      icon: BarChart3,
+      label: t("agent.dockUsage"),
+      kicker: t("agent.dockUsageKicker"),
+      ariaLabel: t("agent.dockUsageAria"),
+    },
+    {
+      id: "session",
+      icon: Info,
+      label: t("agent.dockSession"),
+      kicker: t("agent.dockSessionKicker"),
+      ariaLabel: t("agent.dockSessionAria"),
+    },
+  ];
+
   return (
-    <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1560px] flex-col px-[34px] pt-[30px] pb-6">
+    <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1680px] flex-col px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-6">
       {/* 页头：与 Code / PR 等仓库页同款版式，排在框体外 */}
       <header className="border-edge-1 flex flex-none items-end justify-between gap-7 border-b pb-5">
         <div className="min-w-0">
@@ -478,7 +542,24 @@ export function AgentPage() {
         </button>
       </header>
 
-      <div className="border-edge-2 bg-ink-900/60 mt-5 grid min-h-[600px] flex-1 grid-cols-[252px_minmax(0,1fr)] overflow-hidden rounded-[14px] border">
+      {/* 右缘 dock：用量与会话信息浮在画布上，不挤占对话流宽度 */}
+      <Stage
+        className="mt-5 flex min-h-0 flex-1 flex-col"
+        dock={dock}
+        panel={(tab) =>
+          tab.id === "usage" ? (
+            <UsagePanel conversation={selected} onOpenDetail={() => setUsageOpen(true)} />
+          ) : (
+            <SessionPanel
+              conversation={selected}
+              repoName={repo.name}
+              activeCount={activeCount}
+              awaitingCount={awaitingCount}
+            />
+          )
+        }
+      >
+        <div className="border-edge-2 bg-ink-900/60 grid min-h-[600px] flex-1 grid-cols-[252px_minmax(0,1fr)] overflow-hidden rounded-[14px] border">
         {/* 左栏：会话列表 */}
         <aside
           className="border-edge-2 bg-ink-850/40 flex min-w-0 flex-col overflow-hidden border-r"
@@ -554,7 +635,15 @@ export function AgentPage() {
             hint={selected ? t("agent.composerHint") : t("agent.repoAccessHint")}
           />
         </section>
-      </div>
+        </div>
+      </Stage>
+
+      <UsageDialog
+        open={usageOpen}
+        onOpenChange={setUsageOpen}
+        conversation={selected}
+        model={selected?.latest.model ?? null}
+      />
     </div>
   );
 }
@@ -654,6 +743,16 @@ function ConversationThread({
         <span className="text-muted-2 text-2xs">{repoName}</span>
         <span className="text-faint text-2xs">·</span>
         <span className="text-muted-2 font-mono text-2xs">{conversation.latest.model ?? t("agent.instanceDefault")}</span>
+        {/* 会话合计：逐轮数字收在这里，明细在右缘 dock 与弹窗 */}
+        {conversation.usage.total > 0 ? (
+          <span className="text-muted-2 ml-auto inline-flex items-center gap-1.5 font-mono text-2xs tabular-nums">
+            <span className="text-faint">{t("agent.usageSessionTotal")}</span>
+            {abbreviatedTokens(conversation.usage.total)}
+            <span className="text-faint">
+              ({t("agent.turns", { count: conversation.usage.turns })})
+            </span>
+          </span>
+        ) : null}
       </header>
 
       {conversation.turns.map((dto) => {
@@ -674,8 +773,7 @@ function ConversationThread({
               </div>
             </div>
 
-            {/* 模型用量 */}
-            <TokenUsage run={turn} />
+            {/* 模型用量不再逐轮展示：会话合计在右缘 dock 与弹窗里 */}
 
             {/* 工具轨迹：只跟当前这一轮，历史轮次给一行摘要 */}
             {isTraced ? (
@@ -987,40 +1085,267 @@ function StepRow({ step }: { step: RunStep }) {
   );
 }
 
-/** 模型用量：提示词 / 缓存 / 回答的三段拆分条；provider 未回传 usage 时整块隐藏。 */
-function TokenUsage({ run }: { run: AgentRun }) {
+/* ------------------------------------------------------------------ */
+/* 用量：dock 面板 + 明细弹窗                                           */
+/* ------------------------------------------------------------------ */
+
+/** 三段用量条（纯提示词 / 命中缓存 / 回答）；无用量时给一条灰底。 */
+function UsageBar({ usage, height = "h-[5px]" }: { usage: SessionUsage; height?: string }) {
+  const shares = usageShares(usage);
+  const pct = (value: number) => `${Math.round(value * 100)}%`;
+  if (!usage.total) {
+    return <div aria-hidden="true" className={cn("bg-bone/5 rounded-full", height)} />;
+  }
+  return (
+    <div aria-hidden="true" className={cn("bg-bone/5 flex overflow-hidden rounded-full", height)}>
+      <span className="bg-amber/60 h-full" style={{ width: pct(shares.promptOnly) }} />
+      <span className="bg-sage/55 h-full" style={{ width: pct(shares.cached) }} />
+      <span className="bg-sky/60 h-full" style={{ width: pct(shares.completion) }} />
+    </div>
+  );
+}
+
+/** 数值 + 标签的网格（面板与弹窗共用）。 */
+function UsageStats({ usage, columns = 3 }: { usage: SessionUsage; columns?: 2 | 3 }) {
   const { t } = useTranslation();
-  const { prompt, completion, cached } = run.tokens;
-  if (!prompt && !completion && !cached) return null;
-  const total = Math.max(prompt + completion, 1);
-  // 缓存命中是提示词的子集，条形只拆「纯提示词 / 缓存 / 回答」三段。
-  const promptOnly = Math.max(0, prompt - cached);
-  const share = (value: number) => `${Math.round((value / total) * 100)}%`;
+  const items = [
+    { label: t("agent.usagePrompt"), value: abbreviatedTokens(usage.prompt) },
+    { label: t("agent.usageCached"), value: abbreviatedTokens(usage.cached) },
+    { label: t("agent.usageCompletion"), value: abbreviatedTokens(usage.completion) },
+  ];
+  return (
+    <dl className={cn("grid gap-2", columns === 2 ? "grid-cols-2" : "grid-cols-3")}>
+      {items.map((item) => (
+        <div key={item.label}>
+          <dt className="text-faint text-2xs">{item.label}</dt>
+          <dd className="text-bone-2 font-mono text-xs tabular-nums">{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * dock 的用量面板：当前会话的合计。
+ *
+ * 只放结论（合计、命中率、轮数），明细留给弹窗——面板宽 336px，塞下逐轮表格
+ * 会挤成没法读的窄条。
+ */
+function UsagePanel({
+  conversation,
+  onOpenDetail,
+}: {
+  conversation: Conversation | null;
+  onOpenDetail: () => void;
+}) {
+  const { t } = useTranslation();
+  if (!conversation) {
+    return (
+      <RailBlock>
+        <p className="text-muted-2 text-xs leading-relaxed">{t("agent.usageEmptyHint")}</p>
+      </RailBlock>
+    );
+  }
+  const stats = conversation.usage;
+  return (
+    <>
+      <RailBlock title={t("agent.usageSessionTotal")}>
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-bone font-display text-2xl leading-none font-medium tabular-nums">
+            {abbreviatedTokens(stats.total)}
+          </span>
+          <span className="text-faint font-mono text-2xs">tokens</span>
+        </div>
+        <div className="mt-2.5">
+          <UsageBar usage={stats} />
+        </div>
+        <div className="mt-2.5">
+          <UsageStats usage={stats} />
+        </div>
+        <button
+          type="button"
+          onClick={onOpenDetail}
+          className="border-edge-2 bg-ink-750/55 hover:border-edge-3 hover:bg-ink-750 text-bone-2 mt-3 inline-flex h-[26px] w-full items-center justify-center gap-1.5 rounded-md border text-2xs font-medium transition-colors"
+        >
+          <BarChart3 className="size-[11px]" aria-hidden="true" />
+          {t("agent.usageOpenDetail")}
+        </button>
+      </RailBlock>
+
+      <RailBlock title={t("agent.usageEfficiency")}>
+        <FactList
+          items={[
+            {
+              key: t("agent.usageCacheHit"),
+              value: `${Math.round(stats.cacheHitRate * 100)}%`,
+            },
+            { key: t("agent.usageTurns"), value: String(stats.turns) },
+            { key: t("agent.usageElapsed"), value: `${stats.totalSeconds}s` },
+            { key: t("agent.usageAvgTurn"), value: `${stats.averageSeconds}s` },
+          ]}
+        />
+      </RailBlock>
+    </>
+  );
+}
+
+/** dock 的会话信息面板：这一轮对话的身份与状态。 */
+function SessionPanel({
+  conversation,
+  repoName,
+  activeCount,
+  awaitingCount,
+}: {
+  conversation: Conversation | null;
+  repoName: string;
+  activeCount: number;
+  awaitingCount: number;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <RailBlock title={t("agent.sessionInfo")}>
+        {conversation ? (
+          <FactList
+            items={[
+              { key: t("agent.sessionId"), value: <span className="font-mono">{conversation.id.slice(0, 8)}</span> },
+              { key: t("agent.repository"), value: repoName },
+              {
+                key: t("agent.instanceDefault"),
+                value: <span className="font-mono">{conversation.latest.model ?? "—"}</span>,
+              },
+              { key: t("agent.turnsLabel"), value: String(conversation.turns.length) },
+              { key: t("agent.stepsLabel"), value: String(conversation.turns.reduce((sum, job) => sum + (job.step_count || 0), 0)) },
+            ]}
+          />
+        ) : (
+          <p className="text-muted-2 text-xs leading-relaxed">{t("agent.sessionEmptyHint")}</p>
+        )}
+      </RailBlock>
+
+      <RailBlock title={t("agent.instanceQueue")}>
+        <FactList
+          items={[
+            { key: t("agent.activeCount"), value: String(activeCount) },
+            { key: t("agent.awaitingCount"), value: String(awaitingCount) },
+          ]}
+        />
+      </RailBlock>
+    </>
+  );
+}
+
+/** 用量明细弹窗：会话合计 + 逐轮拆分表。 */
+function UsageDialog({
+  open,
+  onOpenChange,
+  conversation,
+  model,
+}: {
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
+  conversation: Conversation | null;
+  model: string | null;
+}) {
+  const { t } = useTranslation();
+  if (!conversation) return null;
+  const stats = conversation.usage;
 
   return (
-    <section aria-label={t("agent.usageAria")} className="border-edge-2 bg-ink-850/40 mt-2.5 rounded-[10px] border px-3 py-2.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-muted-2 text-2xs font-semibold tracking-[0.15em] uppercase">{t("agent.usageTitle")}</h3>
-        <span className="text-bone-2 font-mono text-xs">{k(prompt + completion)} tokens</span>
-      </div>
-      <div aria-hidden="true" className="bg-bone/5 mt-2 flex h-[5px] overflow-hidden rounded-full">
-        <span className="bg-amber/60 h-full" style={{ width: share(promptOnly) }} />
-        <span className="bg-sage/55 h-full" style={{ width: share(cached) }} />
-        <span className="bg-sky/60 h-full" style={{ width: share(completion) }} />
-      </div>
-      <dl className="mt-1.5 grid grid-cols-3 gap-2">
-        {[
-          { label: t("agent.usagePrompt"), value: k(prompt) },
-          { label: t("agent.usageCompletion"), value: k(completion) },
-          { label: t("agent.usageCached"), value: k(cached) },
-        ].map((item) => (
-          <div key={item.label}>
-            <dt className="text-faint text-2xs">{item.label}</dt>
-            <dd className="text-bone-2 font-mono text-xs tabular-nums">{item.value}</dd>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="border-edge-2 bg-ink-900 max-w-[560px]">
+        <DialogHeader>
+          <DialogTitle className="text-bone font-display text-xl font-medium">
+            {t("agent.usageDialogTitle")}
+          </DialogTitle>
+          <DialogDescription className="text-muted-2 text-xs">
+            {t("agent.usageDialogDesc", {
+              session: conversation.id.slice(0, 8),
+              model: model ?? t("agent.instanceDefault"),
+            })}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex items-baseline justify-between gap-3 border-edge-1 border-b pb-3">
+          <div>
+            <p className="text-faint text-2xs font-semibold tracking-[0.14em] uppercase">
+              {t("agent.usageSessionTotal")}
+            </p>
+            <p className="text-bone font-display mt-1 text-3xl leading-none font-medium tabular-nums">
+              {abbreviatedTokens(stats.total)}
+              <span className="text-faint ml-1.5 font-mono text-2xs">tokens</span>
+            </p>
           </div>
-        ))}
-      </dl>
-      <p className="text-faint mt-1.5 font-mono text-2xs">{run.session} · provider usage</p>
-    </section>
+          <div className="text-right">
+            <p className="text-faint text-2xs">{t("agent.usageCacheHit")}</p>
+            <p className="text-bone-2 mt-1 font-mono text-sm tabular-nums">
+              {Math.round(stats.cacheHitRate * 100)}%
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <UsageBar usage={stats} height="h-[7px]" />
+          <div className="mt-3">
+            <UsageStats usage={stats} />
+          </div>
+        </div>
+
+        {/* 逐轮明细：这里才需要单轮数字，用于定位哪一轮特别贵 */}
+        <div className="border-edge-1 border-t pt-3">
+          <p className="text-muted-2 mb-2 text-2xs font-semibold tracking-[0.14em] uppercase">
+            {t("agent.usagePerTurn")}
+          </p>
+          <div className="max-h-[220px] overflow-y-auto">
+            <table className="w-full border-collapse text-2xs">
+              <thead>
+                <tr className="text-faint">
+                  <th className="border-edge-1 border-b py-1.5 text-left font-medium">#</th>
+                  <th className="border-edge-1 border-b py-1.5 text-right font-medium">
+                    {t("agent.usagePrompt")}
+                  </th>
+                  <th className="border-edge-1 border-b py-1.5 text-right font-medium">
+                    {t("agent.usageCached")}
+                  </th>
+                  <th className="border-edge-1 border-b py-1.5 text-right font-medium">
+                    {t("agent.usageCompletion")}
+                  </th>
+                  <th className="border-edge-1 border-b py-1.5 text-right font-medium">
+                    {t("agent.usageDuration")}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {conversation.turns.map((job, index) => {
+                  const meta = statusMeta(mapStatus(job.status), t("agent.running"));
+                  return (
+                    <tr key={job.id} className="text-bone-2">
+                      <td className="border-edge-1 border-b py-1.5">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Lamp tone={meta.tone} live={meta.live} className="size-[5px]" />
+                          <span className="font-mono tabular-nums">{index + 1}</span>
+                        </span>
+                      </td>
+                      <td className="border-edge-1 border-b py-1.5 text-right font-mono tabular-nums">
+                        {abbreviatedTokens(job.prompt_tokens)}
+                      </td>
+                      <td className="border-edge-1 border-b py-1.5 text-right font-mono tabular-nums text-sage">
+                        {abbreviatedTokens(job.cached_tokens)}
+                      </td>
+                      <td className="border-edge-1 border-b py-1.5 text-right font-mono tabular-nums">
+                        {abbreviatedTokens(job.completion_tokens)}
+                      </td>
+                      <td className="border-edge-1 border-b py-1.5 text-right font-mono tabular-nums">
+                        {formatDuration(job.started_at, job.finished_at)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
