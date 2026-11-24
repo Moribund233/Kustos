@@ -330,7 +330,7 @@ export function ChatPage() {
   );
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1560px] flex-col px-[34px] pt-[30px] pb-6">
+    <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1680px] flex-col px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-6">
       {/* 页头：与 Code / PR 等仓库页同款版式，排在框体外 */}
       <header className="border-edge-1 flex flex-none items-end justify-between gap-7 border-b pb-5">
         <div className="min-w-0">

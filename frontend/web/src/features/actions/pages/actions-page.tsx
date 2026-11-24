@@ -14,7 +14,7 @@ export function ActionsPage() {
   const repo = useRepoStore((state) => state.current);
 
   return (
-    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       <header className="border-edge-1 border-b pb-5">
         <p className="text-faint text-xs font-semibold tracking-[0.16em] uppercase">
           {repo?.path ?? "—"}

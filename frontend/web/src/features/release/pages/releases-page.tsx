@@ -224,7 +224,7 @@ export function ReleasesPage() {
 
   if (!repo) {
     return (
-      <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px]">
+      <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px]">
         <h1 className="font-display text-bone text-[clamp(1.7rem,2.6vw,2.3rem)] font-medium tracking-[-0.028em] leading-none">
           Release
         </h1>
@@ -237,7 +237,7 @@ export function ReleasesPage() {
   const total = listQuery.data?.total ?? 0;
 
   return (
-    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       <header className="mb-[22px] flex items-end justify-between gap-8">
         <div className="min-w-0">
           <p className="text-faint text-xs font-semibold tracking-[0.16em] uppercase">{repo.name}</p>

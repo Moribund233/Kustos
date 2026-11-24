@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import { X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { useDockVisible } from "@/stores/ui-store";
 
 /**
  * 夜巡设计套件：原型 `components.css` 原语的 Tailwind 翻译层。
@@ -338,12 +339,14 @@ export function Stage({ dock, panel, defaultPane, className, children }: StagePr
   const { t } = useTranslation();
   const [pane, setPane] = useState<string | null>(defaultPane ?? null);
   const [title, setTitle] = useState<{ label: string; kicker?: string } | null>(null);
+  const dockVisible = useDockVisible();
 
   if (!dock?.length || !panel) {
     return <div className={cn("relative min-w-0", className)}>{children}</div>;
   }
 
   const activeTab = dock.find((tab) => tab.id === pane) ?? null;
+  const open = dockVisible && Boolean(pane);
 
   const toggle = (tab: DockTab) => {
     if (pane === tab.id) {
@@ -366,51 +369,56 @@ export function Stage({ dock, panel, defaultPane, className, children }: StagePr
         )}
       />
 
-      {/* 悬浮层锚点：sticky 相对 <main> 这个滚动视口生效，h-0 不占位。
-          必须排在 {children} 之前：sticky 的粘住点由元素的自然位置决定，放到内容
-          之后它会一直待在文档底部。用 absolute 则完全跟着内容滚走 —— z-index 高
-          只代表盖在内容上面，不改变它属于哪一层滚动。
-          top 取视口中线，于是从第一屏起 dock 就贴在中线上，滚到底才随容器释放。 */}
+      {/* 右缘 dock：钉在视口右边距上、纵向居中。
+          初版用 sticky 贴 Stage 右缘，dock 会落在画布内容区以内（受页面
+          px-[34px] 与 max-w 约束），且随 Stage 中线漂移；改成 fixed 后它始终
+          待在右边距那圈空白里，既不压内容，也不随滚动移动。
+          收起时整组淡出右移并让出点击——否则透明按钮仍在挡画布。 */}
       <div
-        className="pointer-events-none sticky top-[calc((100dvh-3.5rem)/2)] z-[12] h-0"
+        className={cn(
+          "fixed top-1/2 right-3 z-[12] flex -translate-y-1/2 flex-col gap-1.5 transition-all duration-[240ms]",
+          dockVisible
+            ? "pointer-events-auto translate-x-0 opacity-100"
+            : "pointer-events-none translate-x-3 opacity-0",
+        )}
+        role="toolbar"
+        aria-hidden={!dockVisible}
         data-dock-layer
       >
-        <div
-          className="pointer-events-auto absolute top-0 right-2.5 flex -translate-y-1/2 flex-col gap-1.5"
-          role="toolbar"
-        >
-          {dock.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              title={tab.label}
-              aria-label={tab.ariaLabel ?? tab.label}
-              aria-expanded={pane === tab.id}
-              onClick={() => toggle(tab)}
-              className={cn(
-                "grid size-[34px] place-items-center rounded-md border border-edge-2 bg-ink-850/80 text-muted-2 shadow-[0_8px_22px_rgba(0,0,0,0.38)] backdrop-blur transition-colors hover:-translate-x-0.5 hover:border-edge-3 hover:bg-ink-750/95 hover:text-bone",
-                pane === tab.id && "border-amber/40 bg-amber/10 text-amber",
-              )}
-            >
-              <tab.icon className="size-[15px]" aria-hidden="true" />
-            </button>
-          ))}
-        </div>
+        {dock.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            title={tab.label}
+            aria-label={tab.ariaLabel ?? tab.label}
+            aria-expanded={open && pane === tab.id}
+            tabIndex={dockVisible ? 0 : -1}
+            onClick={() => toggle(tab)}
+            className={cn(
+              "border-edge-2 bg-ink-850/80 text-muted-2 hover:border-edge-3 hover:bg-ink-750/95 hover:text-bone grid size-[34px] place-items-center rounded-md border shadow-[0_8px_22px_rgba(0,0,0,0.38)] backdrop-blur transition-colors",
+              open && pane === tab.id && "border-amber/40 bg-amber/10 text-amber",
+            )}
+          >
+            <tab.icon className="size-[15px]" aria-hidden="true" />
+          </button>
+        ))}
       </div>
 
-      {/* 面板单独一个锚点：钉在顶栏下沿，不跟 dock 一起居中，长面板才不会被顶出视口 */}
-      <div className="pointer-events-none sticky top-0 z-[11] h-0" data-panel-layer>
-        {/* 关闭时脱离 Tab 序列（原型用 inert） */}
-        <aside
-          aria-hidden={!pane}
-          className={cn(
-            "absolute top-2.5 right-[54px] z-[11] flex max-h-[calc(100dvh-3.5rem-20px)] w-[336px] min-h-[168px] flex-col overflow-hidden rounded-[14px] border border-edge-2 bg-[linear-gradient(180deg,rgba(23,36,44,0.975),rgba(10,18,23,0.99))] shadow-[0_40px_90px_rgba(0,0,0,0.58),0_4px_16px_rgba(0,0,0,0.4),-28px_0_48px_-20px_rgba(0,0,0,0.55)] backdrop-blur-[22px] saturate-[1.1] transition-all duration-[240ms]",
-            pane
-              ? "pointer-events-auto translate-x-0 scale-100 opacity-100"
-              : "pointer-events-none translate-x-4 scale-[0.985] opacity-0",
-          )}
-        >
-        {activeTab && title ? (
+      {/* 面板：fixed 钉在顶栏下沿，右侧让开 dock 那一列。
+          ``top-[calc(3.5rem+12px)]`` 里的 3.5rem 是顶栏高度（Topbar 的 h-14），
+          再加 12px 留缝——面板因此永远不会压到顶栏上，也不随内容滚动漂走。
+          ``max-h`` 同步扣掉顶栏与上下留白，长面板内部自己滚，不会顶出视口。 */}
+      <aside
+        aria-hidden={!open}
+        data-panel-layer
+        className={cn(
+          "border-edge-2 fixed top-[calc(3.5rem+12px)] right-[54px] z-[11] flex max-h-[calc(100dvh-3.5rem-24px)] w-[336px] min-h-[168px] flex-col overflow-hidden rounded-[14px] border bg-[linear-gradient(180deg,rgba(23,36,44,0.975),rgba(10,18,23,0.99))] shadow-[0_40px_90px_rgba(0,0,0,0.58),0_4px_16px_rgba(0,0,0,0.4),-28px_0_48px_-20px_rgba(0,0,0,0.55)] backdrop-blur-[22px] saturate-[1.1] transition-all duration-[240ms]",
+          open
+            ? "pointer-events-auto translate-x-0 scale-100 opacity-100"
+            : "pointer-events-none translate-x-4 scale-[0.985] opacity-0",
+        )}
+      >
+        {open && activeTab && title ? (
           <header className="flex flex-none items-start gap-2.5 border-edge-1 border-b px-[15px] pt-3.5 pb-[11px]">
             <div className="min-w-0 flex-1">
               <p className="text-faint text-2xs font-semibold tracking-[0.16em] uppercase">{title.kicker}</p>
@@ -432,10 +440,9 @@ export function Stage({ dock, panel, defaultPane, className, children }: StagePr
           </header>
         ) : null}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {pane && activeTab ? panel(activeTab) : null}
+          {open && activeTab ? panel(activeTab) : null}
         </div>
       </aside>
-      </div>
 
       {children}
     </div>

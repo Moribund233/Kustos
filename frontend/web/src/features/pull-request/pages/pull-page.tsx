@@ -434,7 +434,7 @@ export function PullPage() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       {/* 页头 */}
       <header className="mb-[22px] flex items-end justify-between gap-7">
         <div className="min-w-0">
@@ -703,7 +703,7 @@ function TabButton({
  */
 function PullDetailSkeleton() {
   return (
-    <div aria-hidden="true" className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <div aria-hidden="true" className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       <div className="mb-[22px] flex items-end justify-between gap-7">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">

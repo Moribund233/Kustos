@@ -571,7 +571,7 @@ function AdminConsole() {
   // 管理员但来源被网关拦截：给中性提示，不暴露门禁细节
   if (forbidden) {
     return (
-      <div className="mx-auto flex w-full max-w-[1560px] flex-col items-center px-[34px] pt-[120px] pb-20">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col items-center px-[clamp(28px,2.2vw,56px)] pt-[120px] pb-20">
         <div className="border-edge-2 bg-ink-900/60 flex max-w-[440px] flex-col items-center rounded-xl border px-8 py-10 text-center">
           <Lock className="text-faint size-7" aria-hidden="true" />
           <h1 className="font-display text-bone mt-3 text-2xl font-medium">
@@ -592,7 +592,7 @@ function AdminConsole() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       {/* 页头 */}
       <header className="mb-3.5 flex items-end justify-between gap-7">
         <div className="min-w-0">

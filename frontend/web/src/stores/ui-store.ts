@@ -30,3 +30,13 @@ export const useUiStore = create<UiState>()(
     { name: "kustos.ui" },
   ),
 );
+
+/**
+ * 右缘 Stage 是否可见。
+ *
+ * 与侧栏折叠**互斥**：侧栏展开时让出宽度给画布，收起后才让 dock 浮出来。
+ * 不另设开关——同一个按钮翻转侧栏，两者的可见性随之互换，用户不必记两个
+ * 入口。派生成 select 而不是存进 state：多一份可写状态就多一条可能与侧栏
+ * 不一致的路径（也省掉持久化时的迁移）。
+ */
+export const useDockVisible = (): boolean => useUiStore((state) => state.sidebarCollapsed);

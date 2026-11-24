@@ -92,7 +92,7 @@ export function CommitsPage() {
 
   return (
     <>
-    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       <header className="border-edge-1 flex items-end justify-between gap-7 border-b pb-5">
         <div className="min-w-0">
           <p className="text-faint text-xs font-semibold tracking-[0.16em] uppercase">

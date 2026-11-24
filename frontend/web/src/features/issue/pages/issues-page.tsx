@@ -270,7 +270,7 @@ export function IssuesPage() {
   /** 未选择仓库时渲染空态，不回落到演示数据。 */
   if (!repo) {
     return (
-      <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px]">
+      <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px]">
         <h1 className="font-display text-bone text-[clamp(1.7rem,2.6vw,2.3rem)] font-medium tracking-[-0.028em] leading-none">
           {t("issue.title")}
         </h1>
@@ -284,7 +284,7 @@ export function IssuesPage() {
   const assignedCount = assignedCountQuery.data ?? 0;
 
   return (
-    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       {/* 页头 */}
       <header className="mb-[22px] flex items-end justify-between gap-8">
         <div className="min-w-0">

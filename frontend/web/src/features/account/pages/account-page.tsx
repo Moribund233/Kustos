@@ -64,7 +64,7 @@ export function AccountPage() {
   const username = useAuthStore((state) => state.user?.username);
 
   return (
-    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       <header className="mb-6 max-w-[860px]">
         <p className="text-faint text-xs font-semibold tracking-[0.16em] uppercase">
           {t("account.kicker")}

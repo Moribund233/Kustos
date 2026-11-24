@@ -78,7 +78,7 @@ export function RepositorySettingsPage() {
 
   if (!repo) {
     return (
-      <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px]">
+      <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px]">
         <h1 className="font-display text-bone text-[clamp(1.7rem,2.6vw,2.3rem)] leading-none font-medium tracking-[-0.028em]">
           {t("settings.title")}
         </h1>
@@ -88,7 +88,7 @@ export function RepositorySettingsPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       <header className="border-edge-1 border-b pb-5">
         <div className="flex items-end justify-between gap-7">
           <div className="min-w-0">

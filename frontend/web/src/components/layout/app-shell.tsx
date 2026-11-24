@@ -50,11 +50,21 @@ export function AppShell() {
       <div className="relative z-[2] flex min-w-0 flex-1 flex-col">
         <Topbar />
         {/* 折叠态下侧栏是 fixed 浮层，不占横向空间：顶栏因此横跨整个宽度、
-            左上角不再空一块；只给内容区补出 dock 的宽度，避免被压住。 */}
+            左上角不再空一块。内容区补两侧：
+            - 左 `pl-[72px]`：让开侧栏图标 dock（54px 宽、位于 left-3，右缘 66）；
+            - 右 `pr-[54px]`：让开右缘 Stage 的 dock 那一列（34px 宽，距右缘
+              12–46px）。
+
+            两个数都只留几像素余量：这层留白只负责「不被浮层压住」，视觉上的
+            呼吸感由各页自己的 px 负责。留太宽会把内容区白白挤窄。
+            右侧留白固定，不随浮层面板开合变化——面板本就是覆盖层。 */}
         <main
           id="main-content"
           tabIndex={-1}
-          className={cn("min-h-0 flex-1 overflow-auto focus:outline-none", sidebarCollapsed && "pl-[78px]")}
+          className={cn(
+            "min-h-0 flex-1 overflow-auto focus:outline-none",
+            sidebarCollapsed && "pl-[72px] pr-[54px]",
+          )}
         >
           <AnimatePresence mode="wait" initial={false}>
             <motion.div

@@ -540,7 +540,7 @@ export function CodePage({ path, content, diff }: CodePageProps) {
 
   if (!repo) {
     return (
-      <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+      <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
         <div className="border-edge-2 flex flex-col items-center gap-2 rounded-[10px] border py-24">
           <p className="text-bone-2 text-base font-medium">{t("code.noRepoYet")}</p>
           <p className="text-muted-2 max-w-[42ch] text-center text-xs leading-relaxed">
@@ -575,7 +575,7 @@ export function CodePage({ path, content, diff }: CodePageProps) {
 
   return (
     <>
-    <div className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       {/* 仓库页头 */}
       <header className="border-edge-1 flex items-end justify-between gap-7 border-b pb-5">
         <div className="min-w-0">
