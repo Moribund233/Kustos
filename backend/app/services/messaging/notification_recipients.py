@@ -21,6 +21,7 @@ from typing import Iterable, List, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.repository import Repository
 from app.models.repository_member import RepositoryMember
 from app.models.user import User
 from app.models.watcher import Watcher
@@ -126,13 +127,15 @@ async def parse_mentions(
         User.username.in_(names), User.is_active == True  # noqa: E712
     )
     if repository_id is not None:
-        # 只认仓库成员：正文里写 ``@someone`` 不等于可以给站内任意账号推送，
-        # 否则任何人在评论里 @ 一下就能给全站用户发消息。
+        # 只认仓库成员（和 owner）：正文里写 ``@someone`` 不等于可以给站内任意
+        # 账号推送，否则任何人在评论里 @ 一下就能给全站用户发消息。
+        # owner 未必有 RepositoryMember 行，单查成员表会把仓库主自己漏掉。
         member_ids = select(RepositoryMember.user_id).filter(
             RepositoryMember.repository_id == repository_id,
             RepositoryMember.is_active == True,  # noqa: E712
         )
-        stmt = stmt.filter(User.id.in_(member_ids))
+        owner_ids = select(Repository.owner_id).filter(Repository.id == repository_id)
+        stmt = stmt.filter(User.id.in_(member_ids.union(owner_ids)))
 
     result = await db.execute(stmt)
     by_name = {username.lower(): user_id for user_id, username in result.all()}

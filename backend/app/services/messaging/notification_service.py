@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Dict, List, Optional
 import uuid
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,41 +31,62 @@ def build_notification_response(notif: Notification) -> dict:
     }
 
 
-async def _enrich_navigation(db: AsyncSession, payload: dict) -> dict:
-    """补上「点开该跳哪」所需的两样东西。
+async def _enrich_navigation(db: AsyncSession, payloads: List[dict]) -> List[dict]:
+    """批量补上「点开该跳哪」所需的两样东西。
 
     路由要的是 ``/owner/repo/pull-requests?pr=<编号>``，而通知表里存的是
     ``repository_id`` + ``target_id``（两个 UUID）。让前端拿 UUID 反查要有额外
     请求、还要处理权限与 404；在服务端补 ``repository_path`` 与
     ``target_number`` 两个字段，点击就能直接拼出地址。
 
-    查询失败不影响通知本身：这两个字段缺了，前端只是不可跳转。
+    收列表而不是单条：铃铛一次取一页，逐条 `db.get` 会变成 N+1。三类信息各用
+    一条 `IN` 查询批量取，查询失败不影响通知本身——这两个字段缺了，前端只是
+    不可跳转。
     """
-    repository_id = payload.get("repository_id")
-    if not repository_id:
-        return payload
+    if not payloads:
+        return payloads
     try:
         from app.models.repository import Repository
 
-        repo = await db.get(Repository, repository_id)
-        if repo is not None:
-            payload["repository_path"] = repo.path
+        repo_ids = {p["repository_id"] for p in payloads if p.get("repository_id")}
+        pr_ids = {
+            p["target_id"] for p in payloads
+            if p.get("target_type") == "pull_request" and p.get("target_id")
+        }
+        issue_ids = {
+            p["target_id"] for p in payloads
+            if p.get("target_type") == "issue" and p.get("target_id")
+        }
 
-        target_type = payload.get("target_type")
-        target_id = payload.get("target_id")
-        if target_id and target_type == "pull_request":
-            stmt = select(PullRequest.pr_number).filter(PullRequest.id == target_id)
-            number = (await db.execute(stmt)).scalar_one_or_none()
-            if number is not None:
-                payload["target_number"] = number
-        elif target_id and target_type == "issue":
-            stmt = select(Issue.issue_number).filter(Issue.id == target_id)
-            number = (await db.execute(stmt)).scalar_one_or_none()
+        paths: Dict[uuid.UUID, str] = {}
+        if repo_ids:
+            rows = await db.execute(
+                select(Repository.id, Repository.path).filter(Repository.id.in_(repo_ids))
+            )
+            paths = {repo_id: path for repo_id, path in rows.all()}
+
+        numbers: Dict[uuid.UUID, int] = {}
+        if pr_ids:
+            rows = await db.execute(
+                select(PullRequest.id, PullRequest.pr_number).filter(PullRequest.id.in_(pr_ids))
+            )
+            numbers.update({target_id: number for target_id, number in rows.all()})
+        if issue_ids:
+            rows = await db.execute(
+                select(Issue.id, Issue.issue_number).filter(Issue.id.in_(issue_ids))
+            )
+            numbers.update({target_id: number for target_id, number in rows.all()})
+
+        for payload in payloads:
+            path = paths.get(payload.get("repository_id"))
+            if path is not None:
+                payload["repository_path"] = path
+            number = numbers.get(payload.get("target_id"))
             if number is not None:
                 payload["target_number"] = number
     except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to enrich notification navigation fields: %s", exc)
-    return payload
+    return payloads
 
 
 async def create_notification(
@@ -117,7 +138,9 @@ async def create_notification(
                 if not success:
                     logger.warning("Failed to send notification email to %s for notification type '%s'", user.email, type)
 
-    result_data = await _enrich_navigation(db, build_notification_response(notif))
+    result_data = (
+        await _enrich_navigation(db, [build_notification_response(notif)])
+    )[0]
     try:
         # 推送时随带最新未读数, 客户端免回查
         unread_count = await get_unread_count(db, user_id)
@@ -150,10 +173,11 @@ async def get_user_notifications(
     total_result = await db.execute(count_stmt)
     total = total_result.scalar()
 
-    return {
-        "notifications": [build_notification_response(n) for n in notifications],
-        "total": total,
-    }
+    # 列表项同样要带跳转字段：铃铛点一下就得能跳到对应 PR/Issue
+    payloads = await _enrich_navigation(
+        db, [build_notification_response(n) for n in notifications]
+    )
+    return {"notifications": payloads, "total": total}
 
 
 async def get_unread_count(db: AsyncSession, user_id: uuid.UUID) -> int:
