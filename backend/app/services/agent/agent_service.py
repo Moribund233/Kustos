@@ -231,6 +231,90 @@ class AgentService:
             raise NotFoundException(detail="Job not found", error_code="agent_job_not_found")
         return job
 
+    def _is_room_admin(self, members: List[dict], user_id: uuid.UUID) -> bool:
+        """成员列表中当前用户是否为房间 admin。"""
+        me = next((m for m in members if str(m.get("user_id")) == str(user_id)), None)
+        return me is not None and me.get("role") == "admin"
+
+    async def _can_approve(
+        self,
+        db: AsyncSession,
+        user: User,
+        job: AgentJob,
+        room_members: Optional[List[dict]] = None,
+    ) -> bool:
+        """裁决当前用户能否决定某作业的挂起写工具调用。
+
+        团队聊天里作业由提问人创建，但复核人可能是仓库管理员或房间管理员，
+        因此审批权不局限于创建者本人。满足其一即放行：
+
+        - 作业创建者本人；
+        - 仓库写角色（owner/admin/developer，即 ``AGENT_WRITE`` 矩阵）；
+        - 来源房间的 admin（``source_room_id`` 非空时）。
+
+        ``room_members`` 可传入预取的房间成员，避免逐作业重复查询。
+        """
+        from app.core.permissions import Action, has_repo_action
+
+        if job.user_id == user.id:
+            return True
+        if await has_repo_action(db, user.id, job.repository_id, Action.AGENT_WRITE):
+            return True
+        if job.source_room_id is not None:
+            if room_members is None:
+                from app.services.realtime.room_service import RoomService
+
+                room_members = await RoomService.get_members(db, job.source_room_id)
+            if self._is_room_admin(room_members, user.id):
+                return True
+        return False
+
+    async def get_job_for_approval(
+        self, db: AsyncSession, user: User, job_id: uuid.UUID
+    ) -> AgentJob:
+        """取待审批作业并裁决当前用户是否有权决定；无权按 NotFound 处理。"""
+        job = (
+            await db.execute(select(AgentJob).where(AgentJob.id == job_id))
+        ).scalar_one_or_none()
+        if job is None:
+            raise NotFoundException(detail="Job not found", error_code="agent_job_not_found")
+        if await self._can_approve(db, user, job):
+            return job
+        raise NotFoundException(detail="Job not found", error_code="agent_job_not_found")
+
+    async def list_pending_approvals(
+        self,
+        db: AsyncSession,
+        user: User,
+        repository_id: uuid.UUID,
+        source_room_id: uuid.UUID,
+        limit: int = 20,
+    ) -> List[AgentJob]:
+        """列出本房间中当前用户有权决定的挂起作业。
+
+        供聊天页就地审批面板拉取。复用 :meth:`_can_approve` 作为唯一裁决点，
+        保证「看得到」与「批得动」口径一致——无权限的作业直接不返回，
+        既不泄露他人作业存在性，也不给前端渲染点了会 404 的按钮。
+        """
+        from app.services.realtime.room_service import RoomService
+
+        members = await RoomService.get_members(db, source_room_id)
+        rows = await db.execute(
+            select(AgentJob)
+            .where(
+                AgentJob.repository_id == repository_id,
+                AgentJob.source_room_id == source_room_id,
+                AgentJob.status == STATUS_AWAITING_APPROVAL,
+            )
+            .order_by(AgentJob.created_at.desc())
+            .limit(limit)
+        )
+        result: List[AgentJob] = []
+        for job in rows.scalars().all():
+            if await self._can_approve(db, user, job, room_members=members):
+                result.append(job)
+        return result
+
     async def list_jobs(
         self, db: AsyncSession, user: User, repository_id: uuid.UUID, limit: int = 20
     ) -> List[AgentJob]:
@@ -309,7 +393,7 @@ class AgentService:
         """
         if decision not in (APPROVAL_APPROVED, APPROVAL_REJECTED):
             raise ValueError(f"未知审批决定: {decision}")
-        job = await self.get_job(db, user, job_id)
+        job = await self.get_job_for_approval(db, user, job_id)
         if job.status != STATUS_AWAITING_APPROVAL:
             raise ConflictException(
                 detail="作业当前不处于待审批状态",
@@ -612,7 +696,7 @@ class AgentService:
                     await self._post_room_reply(
                         job.source_room_id,
                         f"🔐 写操作待审批：`{tool}`\n"
-                        f"请在聊天头部的 **Agent 作业** 面板中批准或拒绝。",
+                        f"请在右侧「待审批」面板中批准或拒绝。",
                     )
             else:  # RunStatus.CANCELLED —— 取消标记可能已由 cancel 端点写入，CAS 会自然落空
                 claimed = await self._cas_status(

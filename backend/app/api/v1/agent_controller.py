@@ -8,6 +8,7 @@
 - ``POST   /{repo_id}/agent/jobs/{job_id}/cancel``    取消
 - ``POST   /{repo_id}/agent/jobs/{job_id}/approve``   批准待确认的写工具调用
 - ``POST   /{repo_id}/agent/jobs/{job_id}/reject``    拒绝待确认的写工具调用
+- ``GET    /{repo_id}/agent/pending-approvals?source_room_id=`` 本房间待批作业（就地审批面板）
 
 安全：请求体可携带 ``api_key``（内存使用，不落库）；响应与持久化字段均不含密钥。
 请求级 ``base_url`` 受服务端白名单约束（防 SSRF，见 ``utils/url_guard.py``）。
@@ -147,6 +148,21 @@ async def list_agent_jobs(
     current_user: User = Depends(get_current_user),
 ):
     jobs = await AgentService().list_jobs(db, current_user, repo_id, limit=limit)
+    return {"jobs": [_job_dict(j) for j in jobs]}
+
+
+@router.get("/{repo_id}/agent/pending-approvals")
+async def list_pending_approvals(
+    repo_id: uuid.UUID,
+    source_room_id: uuid.UUID = Query(..., description="来源房间 id"),
+    limit: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_async_db),
+    current_user: User = Depends(get_current_user),
+):
+    """列出本房间中当前用户有权决定的挂起审批作业（聊天就地审批面板用）。"""
+    jobs = await AgentService().list_pending_approvals(
+        db, current_user, repo_id, source_room_id, limit=limit
+    )
     return {"jobs": [_job_dict(j) for j in jobs]}
 
 
