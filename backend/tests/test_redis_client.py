@@ -139,6 +139,42 @@ async def test_create_pubsub_client_ok(monkeypatch):
     await client.aclose()
 
 
+async def test_mark_unhealthy_circuit_breaks_and_recovers(monkeypatch):
+    """运行期熔断：mark_unhealthy 后冷却内返回 None，冷却后自愈重连。"""
+    _FakeRedis.fail = False
+    monkeypatch.setattr(redis_client, "_redis_url", lambda: "redis://x:6379/0")
+    monkeypatch.setattr(redis_client, "_redis_settings", lambda: _settings(cooldown=0.0))
+    monkeypatch.setattr("redis.asyncio", _FakeRedis)
+
+    client = await redis_client.get_redis()
+    assert client is not None
+
+    redis_client.mark_unhealthy(client, "test")
+    assert redis_client.get_client_stats()["runtime_failures"] == 1
+
+    # 冷却 0：下次调用立即重连成功（模拟冷却已过的场景）
+    recovered = await redis_client.get_redis()
+    assert recovered is not None and recovered is not client
+
+
+async def test_mark_unhealthy_ignores_stale_client(monkeypatch):
+    """传入的客户端已不是当前缓存实例时不误清新连接。"""
+    _FakeRedis.fail = False
+    monkeypatch.setattr(redis_client, "_redis_url", lambda: "redis://x:6379/0")
+    monkeypatch.setattr(redis_client, "_redis_settings", lambda: _settings(cooldown=0.0))
+    monkeypatch.setattr("redis.asyncio", _FakeRedis)
+
+    current = await redis_client.get_redis()
+    assert current is not None
+
+    class _Stale:
+        pass
+
+    redis_client.mark_unhealthy(_Stale(), "stale")
+    # 计数仍增加，但当前客户端不受影响
+    assert await redis_client.get_redis() is current
+
+
 async def test_create_pubsub_client_failure_returns_none(monkeypatch):
     _FakeRedis.fail = True
     monkeypatch.setattr(redis_client, "_redis_url", lambda: "redis://x:6379/0")

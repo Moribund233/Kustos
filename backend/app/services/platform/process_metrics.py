@@ -14,7 +14,7 @@ import os
 import time
 from typing import Any, Dict, Optional
 
-from app.utils.redis_client import get_redis, key as redis_key
+from app.utils.redis_client import get_redis, mark_unhealthy, key as redis_key
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +113,11 @@ class ProcessMetrics:
         """读取最近 ``minutes`` 分钟进程指标（含当前分钟），按分钟聚合"""
         client = await get_redis()
         if client is not None:
-            return await self._get_samples_redis(client, minutes)
+            try:
+                return await self._get_samples_redis(client, minutes)
+            except Exception as exc:  # noqa: BLE001 — 读失败回内存，不把 500 抛给 admin
+                logger.warning("进程指标读取 Redis 失败，回退内存视图: %s", exc)
+                mark_unhealthy(client, "process_metrics.samples")
         return self._get_samples_memory(minutes)
 
     def _get_samples_memory(self, minutes: int) -> Dict[int, Dict[str, float]]:

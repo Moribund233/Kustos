@@ -26,6 +26,7 @@ _stats: dict = {
     "unavailable_returns": 0,  # get_redis() 返回 None 的次数
     "connect_failures": 0,     # 建连/ping 失败次数
     "require_failures": 0,     # require_redis() 抛错次数
+    "runtime_failures": 0,     # 运行期命令失败触发熔断的次数
 }
 
 
@@ -164,6 +165,37 @@ async def get_redis() -> Optional["Redis"]:
             _stats["connect_failures"] += 1
             _redis_client = None
     return _redis_client
+
+
+def mark_unhealthy(client=None, reason: str = "") -> None:
+    """运行期命令失败时熔断：丢弃已缓存客户端并进入重连冷却窗。
+
+    背景：``get_redis()`` 缓存客户端后**不再 ping**（``_redis_client is not
+    None`` 直接返回），因此 Redis 若在启动后假死（进程在、命令超时），
+    各调用方拿到的仍是坏客户端，每条命令都要吃满 ``socket_timeout`` 才回退
+    内存。本函数把这种运行期失败塌缩回「不可用 = None」信号：后续
+    ``get_redis()`` 在冷却窗内直接返回 None，让所有已有的内存兜底立即生效，
+    冷却结束后自愈重连（复用 ``get_redis()`` 的重连逻辑）。
+
+    调用约定：任何捕获到 Redis 命令异常的地方都可在 ``except`` 里调用它。
+    ``client`` 传入本次失败的客户端；若它已不是当前缓存实例（别的请求已
+    重连成功），本函数什么也不做，避免旧请求误清新连接。
+
+    注意：故意**不** ``aclose`` 旧连接——假死连接的 close 同样可能挂起。
+    """
+    global _last_attempt
+    _stats["runtime_failures"] += 1
+    if client is not None and client is not _redis_client:
+        return
+    if _redis_client is None:
+        return
+    _redis_client = None
+    _last_attempt = time.monotonic()
+    logger.warning(
+        "Redis 运行期命令失败，熔断进入冷却 %.1fs（%s）",
+        _reconnect_cooldown(),
+        reason,
+    )
 
 
 async def require_redis() -> "Redis":

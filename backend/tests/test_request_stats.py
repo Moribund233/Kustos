@@ -100,6 +100,37 @@ async def test_redis_path_parses_float_latency(monkeypatch):
     assert result["avg_response_time_ms"] == 6.04  # 36.25 / 6
 
 
+async def test_get_stats_falls_back_when_redis_read_throws(monkeypatch):
+    """Redis 读超时（假死）时 get_stats 回退内存视图，不把异常抛成 500。"""
+    from app.utils import redis_client as rc
+
+    class FailingBackend:
+        async def get(self, key):
+            raise TimeoutError("Timeout reading from redis:6379")
+
+        async def mget(self, *keys):
+            raise TimeoutError("Timeout reading from redis:6379")
+
+    backend = FailingBackend()
+
+    async def _fake_get_redis():
+        return backend
+
+    monkeypatch.setattr("app.utils.request_stats.get_redis", _fake_get_redis)
+    # 让 mark_unhealthy 的计数可观测，且避免它误碰真实全局客户端
+    monkeypatch.setattr("app.utils.request_stats.mark_unhealthy",
+                        lambda client, reason: None)
+
+    stats = RequestStats(window_minutes=5)
+    # 先塞一条内存记录，便于断言确实读到了内存视图
+    stats._current["count"] += 1
+    stats._current["lat_sum"] += 10.0
+
+    result = await stats.get_stats()  # 不应抛异常
+    assert isinstance(result, dict)
+    assert "requests_per_minute" in result
+
+
 async def test_redis_client_disabled_when_no_url(monkeypatch):
     """未配置 Redis URL 时 get_redis 返回 None，调用方回退"""
     for dirty in ("", "  "):

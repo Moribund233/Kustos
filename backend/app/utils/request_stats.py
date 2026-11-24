@@ -25,12 +25,15 @@ Redis 可用时经 Redis 聚合多 worker 的请求指标，使 admin 概览的
 记录范围由 ``middleware/scope.should_record`` 统一裁决。
 """
 import asyncio
+import logging
 import time
 from collections import deque
 from typing import Any, Deque, Dict, Optional
 
 from app.utils.degraded import registry as degraded
-from app.utils.redis_client import get_redis, key as redis_key
+from app.utils.redis_client import get_redis, mark_unhealthy, key as redis_key
+
+logger = logging.getLogger(__name__)
 
 # 内存回退：单个条目
 _MinuteBucket = Dict[str, Any]
@@ -324,7 +327,17 @@ class RequestStats:
         backend = await self._backend()
         async with self._lock:
             if backend is not None:
-                return await self._stats_redis(backend)
+                try:
+                    return await self._stats_redis(backend)
+                except Exception as exc:  # noqa: BLE001 — 读失败回内存，不把 500 抛给 admin
+                    logger.warning("请求统计读取 Redis 失败，回退内存视图: %s", exc)
+                    mark_unhealthy(backend, "request_stats.stats")
+                    degraded.set(
+                        "request_stats",
+                        "memory",
+                        "Admin QPS/时序为单 worker 视图（Redis 读失败，多 worker 下不完整）",
+                    )
+                    return self._stats_memory()
             return self._stats_memory()
 
     async def _stats_redis(self, backend: Any) -> Dict[str, Any]:

@@ -38,7 +38,7 @@ import time
 from typing import Dict, Optional, Tuple
 
 from app.utils.degraded import registry as degraded
-from app.utils.redis_client import get_redis, key as redis_key
+from app.utils.redis_client import get_redis, mark_unhealthy, key as redis_key
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +101,7 @@ async def _set(full_key: str, value: str, ttl: int, nx: bool = False) -> None:
         degraded.clear(COMPONENT)
     except Exception as exc:  # noqa: BLE001 — 状态写入失败不打断主流程
         _mark_degraded(f"Redis 写入失败：撤销/轮换状态仅本 worker 可见（{type(exc).__name__}）")
+        mark_unhealthy(client, "token_state.write")
         logger.warning("token 状态写入失败（内存兜底） key=%s: %s", full_key, exc)
 
 
@@ -115,6 +116,7 @@ async def _get(full_key: str) -> Optional[str]:
         degraded.clear(COMPONENT)
     except Exception as exc:  # noqa: BLE001 — 读失败回退内存
         _mark_degraded(f"Redis 读取失败：撤销/轮换状态仅本 worker 可见（{type(exc).__name__}）")
+        mark_unhealthy(client, "token_state.read")
         logger.warning("token 状态读取失败（内存兜底） key=%s: %s", full_key, exc)
         return _mem_get(full_key)
     if raw is not None:

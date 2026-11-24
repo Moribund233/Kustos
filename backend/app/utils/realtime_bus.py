@@ -5,9 +5,14 @@
 ``publish`` 广播；各 worker 的订阅循环收到后跳过 ``origin``（本进程）回声，
 只投递给本进程持有的连接。因此每条消息对每个连接恰好投递一次。
 
-Redis 不可用时 ``start()`` 返回 False，``publish()`` 先按冷却窗惰性重连
-（Redis 恢复后无需重启进程即自动重建订阅），仍不可达则空操作——行为退化为
-纯进程内广播（与旧版一致），不影响业务。
+Redis 不可用时 ``start()`` 返回 False，行为退化为纯进程内广播（与旧版一致），
+不影响业务。恢复有两条自愈路径：
+
+1. 后台守护任务周期检查订阅状态，在冷却窗外自动重建订阅——覆盖「退化后
+   一直无人发消息、``publish`` 永远不触发惰性重连」的场景（2026-11 事故）；
+2. ``publish()`` 按冷却窗惰性重连，作为守护周期之外的即时补救。
+
+两条路径都无需重启进程，且都复用 ``utils.redis_client`` 的重连冷却窗。
 """
 import asyncio
 import json
@@ -24,10 +29,14 @@ logger = logging.getLogger(__name__)
 # 进程唯一标识：订阅端据此跳过本进程发布的消息，避免重复投递
 WORKER_ID = uuid.uuid4().hex
 
-#: 总线启动失败时的降级说明（三处失败路径共用；``publish`` 会按冷却窗惰性重连）
+#: 总线启动失败时的降级说明（三处失败路径共用；自愈有后台守护 + publish 惰性重连）
 _START_DEGRADED_DETAIL = (
-    "跨 worker WS 消息丢失（仅本进程连接可收）；Redis 恢复后下一次发布自动重连"
+    "跨 worker WS 消息丢失（仅本进程连接可收）；Redis 恢复后自动重建订阅"
 )
+
+#: 后台自愈守护的检查周期（秒）。守护只做轻量 is_running 判断，非运行且过
+#: redis_client 重连冷却窗才尝试重建订阅，故周期短于冷却窗也不会过度建连。
+HEAL_CHECK_INTERVAL = 10.0
 
 
 def _decode_target(scope: str, raw: Optional[str]):
@@ -50,7 +59,9 @@ class RealtimeBus:
         self._pubsub = None
         self._task: Optional[asyncio.Task] = None
         self._running = False
-        # 启动互斥 + 惰性重连冷却（publish 自愈用）
+        # 后台自愈守护任务（独立于订阅循环，随 start/stop 启停）
+        self._heal_task: Optional[asyncio.Task] = None
+        # 启动互斥 + 惰性重连冷却（publish / 守护自愈共用）
         self._start_lock = asyncio.Lock()
         self._last_start_attempt = 0.0
         # 运维观测计数
@@ -63,6 +74,7 @@ class RealtimeBus:
     def stats(self) -> Dict[str, Any]:
         return {
             "running": self._running,
+            "heal_running": self._heal_task is not None and not self._heal_task.done(),
             "published": self.published,
             "publish_failures": self.publish_failures,
             "received": self.received,
@@ -83,8 +95,12 @@ class RealtimeBus:
         """启动订阅循环；Redis 不可用时返回 False（退化为进程内）并登记降级
 
         幂等：已在运行时直接返回 True。启动过程加互斥锁，避免并发
-        ``start()``（lifespan 与惰性自愈可能同时触发）重复建 subscribed 连接。
+        ``start()``（lifespan、惰性自愈与后台守护可能同时触发）重复建订阅连接。
+
+        无论本次是否成功建订阅，都确保后台自愈守护在运行——否则启动期 Redis
+        不可达而退化为进程内后，若一直无人发消息，将没有任何机制重建订阅。
         """
+        self._ensure_heal_task()
         if self._running:
             degraded.clear("realtime_bus")
             return True
@@ -93,6 +109,32 @@ class RealtimeBus:
                 degraded.clear("realtime_bus")
                 return True
             return await self._start_locked()
+
+    def _ensure_heal_task(self) -> None:
+        """确保后台自愈守护任务存在且未结束（幂等，多次调用只建一个）"""
+        if self._heal_task is not None and not self._heal_task.done():
+            return
+        self._heal_task = asyncio.create_task(self._heal_loop())
+
+    async def _heal_loop(self) -> None:
+        """后台自愈守护：周期检查订阅状态，退化后在冷却窗外自动重建。
+
+        覆盖 ``publish`` 惰性重连无法覆盖的场景——退化后若无任何消息发布，
+        ``_ensure_started()`` 永不被调用，订阅会永久停在 in-process。守护只做
+        轻量 ``is_running`` 判断，未运行才调 ``_ensure_started()``（它内含冷却窗
+        守卫，不会在 Redis 持续不可达时每周期都建连）。
+        """
+        try:
+            while True:
+                await asyncio.sleep(HEAL_CHECK_INTERVAL)
+                if self._running:
+                    continue
+                try:
+                    await self._ensure_started()
+                except Exception as exc:  # noqa: BLE001 — 单次失败不影响守护
+                    logger.warning("RealtimeBus 自愈守护重建失败: %s", exc)
+        except asyncio.CancelledError:
+            pass
 
     async def _start_locked(self) -> bool:
         client = await redis_client.get_redis()
@@ -126,9 +168,10 @@ class RealtimeBus:
     async def _ensure_started(self) -> None:
         """惰性自愈：未运行且已过冷却窗时重试 ``start()``。
 
-        复用 ``utils.redis_client`` 的重连冷却节奏——Redis 启动时不可达、
-        之后恢复的场景下，下一次 ``publish`` 即重建订阅，无需重启进程；
-        冷却窗内不重复尝试，避免 Redis 持续不可达时每个请求都建连。
+        两个调用方共用本方法及其冷却守卫：``publish()``（消息触发的即时补救）
+        与 ``_heal_loop()``（后台守护的周期重建）。复用 ``utils.redis_client``
+        的重连冷却节奏——Redis 启动时不可达、之后恢复的场景下无需重启进程；
+        冷却窗内不重复尝试，避免 Redis 持续不可达时每个请求/周期都建连。
 
         ``_last_start_attempt`` 的初值 ``0.0`` 表示「从未尝试过」，必须按真值
         判断——否则机器/容器开机不足一个冷却窗时 ``monotonic() - 0.0`` 也小于
@@ -148,7 +191,7 @@ class RealtimeBus:
             logger.warning("RealtimeBus 惰性重连失败: %s", exc)
 
     async def stop(self) -> None:
-        """停止订阅循环并释放 pub/sub 连接"""
+        """停止订阅循环与自愈守护，并释放 pub/sub 连接"""
         self._running = False
         if self._task is not None:
             self._task.cancel()
@@ -157,6 +200,13 @@ class RealtimeBus:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
             self._task = None
+        if self._heal_task is not None:
+            self._heal_task.cancel()
+            try:
+                await self._heal_task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+            self._heal_task = None
         await self._teardown_pubsub()
         self._client = None
 

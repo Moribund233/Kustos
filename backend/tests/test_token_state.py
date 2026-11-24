@@ -101,6 +101,27 @@ async def test_redis_write_failure_falls_back_to_memory(fake_redis):
     assert degraded.degraded is True
 
 
+async def test_redis_failure_triggers_circuit_breaker(monkeypatch):
+    """Redis 命令异常时调用 mark_unhealthy 熔断，避免后续请求重复吃超时。"""
+    fake = _FakeRedis()
+    fake.fail = True
+
+    async def _fake():
+        return fake
+
+    monkeypatch.setattr(token_state, "get_redis", _fake)
+    calls = []
+    monkeypatch.setattr(
+        token_state, "mark_unhealthy",
+        lambda client, reason: calls.append((client, reason)),
+    )
+
+    await token_state.revoke("token", "j1", ttl=60)          # 写失败
+    await token_state.is_revoked("token", "j1")             # 读失败
+    assert any("write" in (r or "") for _, r in calls)
+    assert any("read" in (r or "") for _, r in calls)
+
+
 async def test_redis_is_primary_when_available(fake_redis):
     """Redis 可用：写 Redis、读 Redis（跨 worker 可见的主后端）"""
     await token_state.revoke("token", "j1", ttl=60)
