@@ -1,4 +1,4 @@
-import { AtSign, FileText, Paperclip, Pin, Search, Send, Settings, Smile, Users, X } from "lucide-react";
+import { AtSign, Check, FileText, Paperclip, Pin, Search, Send, Settings, ShieldAlert, Smile, Terminal, Users, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -67,6 +67,53 @@ function toneFor(username: string): AvatarTone {
 function clockOf(iso: string | null): string {
   if (!iso) return "";
   return new Date(iso).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/* ------------------------------------------------------------------ */
+/* 聊天就地审批：契约（agent_controller._job_dict 响应体是 unknown）      */
+/* ------------------------------------------------------------------ */
+
+/** 待批作业 DTO（与 agent-page 的 AgentJobDto 同形，只取审批所需字段）。 */
+interface PendingApprovalDto {
+  id: string;
+  prompt: string;
+  status: string;
+  /** 仅 awaiting_approval 时非空：{tool_call_id, tool, arguments}。 */
+  pending_approval: { tool_call_id: string; tool: string; arguments: Record<string, unknown> } | null;
+  created_at: string | null;
+}
+
+/** 待批写工具的键值行（与 agent-page.argRows 同口径：长值截断）。 */
+function approvalArgs(raw: unknown): [string, string][] {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return Object.entries(raw).map(([key, value]): [string, string] => {
+      const text = typeof value === "string" ? value : JSON.stringify(value);
+      return [key, text.length > 160 ? `${text.slice(0, 160)}…` : text];
+    });
+  }
+  return raw == null ? [] : [["args", String(raw)]];
+}
+
+/** 拉取本房间中当前用户有权决定的挂起审批作业。 */
+async function fetchPendingApprovals(repoId: string, sourceRoomId: string): Promise<PendingApprovalDto[]> {
+  const res = await api.GET("/api/v1/repositories/{repo_id}/agent/pending-approvals", {
+    params: { path: { repo_id: repoId }, query: { source_room_id: sourceRoomId } },
+  });
+  if (res.error) throw new Error(String((res.error as { detail?: unknown })?.detail ?? "request failed"));
+  return (res.data as { jobs?: PendingApprovalDto[] } | undefined)?.jobs ?? [];
+}
+
+/** 批准/拒绝挂起的写工具调用。 */
+async function decideApproval(repoId: string, jobId: string, decision: "approve" | "reject"): Promise<void> {
+  const res =
+    decision === "approve"
+      ? await api.POST("/api/v1/repositories/{repo_id}/agent/jobs/{job_id}/approve", {
+          params: { path: { repo_id: repoId, job_id: jobId } },
+        })
+      : await api.POST("/api/v1/repositories/{repo_id}/agent/jobs/{job_id}/reject", {
+          params: { path: { repo_id: repoId, job_id: jobId } },
+        });
+  if (res.error) throw new Error(String((res.error as { detail?: unknown })?.detail ?? "request failed"));
 }
 
 
@@ -207,6 +254,28 @@ export function ChatPage() {
   );
   const { mutate: markRoomRead } = markRead;
 
+  // 本房间待审批作业：仅仓库频道（非私聊）且有当前仓库时拉取，供右缘「待审批」面板渲染
+  const pendingApprovalKey = ["agent-pending-approvals", currentRepo?.id ?? "", roomId ?? ""];
+  const { data: pendingApprovals, isLoading: pendingApprovalsLoading } = useApiQuery<PendingApprovalDto[]>({
+    queryKey: pendingApprovalKey,
+    enabled: Boolean(currentRepo && roomId && !isDm),
+    queryFn: async () => fetchPendingApprovals(currentRepo!.id, roomId!),
+    // 审批闸门由写操作触发，消息实时帧不会带来它：轮询比失效更可靠
+    refetchInterval: 5000,
+  });
+
+  const decide = useApiMutation<void, { jobId: string; decision: "approve" | "reject" }>(
+    ({ jobId, decision }) => decideApproval(currentRepo!.id, jobId, decision),
+    {
+      onSuccess: (_data, vars) => {
+        void queryClient.invalidateQueries({ queryKey: pendingApprovalKey });
+        if (vars.decision === "approve") toast.success(t("agent.approvedToast"));
+        else toast(t("agent.rejectedToast"));
+      },
+      onError: (error) => toast.error(error.message || t("agent.requestFailed")),
+    },
+  );
+
   // 实时帧：消息写进同一份缓存，其余（presence / typing）由通道自身维护
   const handleRealtimeEvent = useCallback(
     (event: RoomChannelEvent) => {
@@ -345,6 +414,15 @@ export function ChatPage() {
         className="mt-5 min-h-0 flex-1"
         dock={[
           { id: "people", icon: Users, label: t("chat.members"), kicker: room?.name ?? "" },
+          {
+            id: "approvals",
+            icon: ShieldAlert,
+            label: t("chat.pendingApprovals"),
+            ariaLabel: pendingApprovals?.length
+              ? t("chat.pendingApprovalsCount", { count: pendingApprovals.length })
+              : t("chat.pendingApprovals"),
+            kicker: room?.name ?? "",
+          },
           { id: "doc", icon: FileText, label: t("chat.sharedDocs"), kicker: room?.name ?? "" },
         ]}
         panel={(tab) =>
@@ -354,6 +432,15 @@ export function ChatPage() {
               loading={membersLoading}
               online={channel.online}
               currentUserId={user?.id ?? null}
+            />
+          ) : tab.id === "approvals" ? (
+            <ApprovalsPanel
+              jobs={(pendingApprovals ?? []).filter((job) => job.status === "awaiting_approval" && job.pending_approval)}
+              loading={pendingApprovalsLoading}
+              dm={isDm}
+              deciding={decide.isPending}
+              onApprove={(jobId) => decide.mutate({ jobId, decision: "approve" })}
+              onReject={(jobId) => decide.mutate({ jobId, decision: "reject" })}
             />
           ) : (
             <DocsPanel />
@@ -1135,6 +1222,91 @@ function MembersPanel({
       <p className="text-faint mt-2 text-2xs">
         {online.length > 0 ? t("chat.onlineCount", { count: online.length }) : t("chat.nobodyOnline")}
       </p>
+    </RailBlock>
+  );
+}
+
+/** 聊天就地审批面板：列出本房间挂起的写工具调用，房间管理员/创建者可在此决定。 */
+function ApprovalsPanel({
+  jobs,
+  loading,
+  dm,
+  deciding,
+  onApprove,
+  onReject,
+}: {
+  jobs: PendingApprovalDto[];
+  loading: boolean;
+  dm: boolean;
+  deciding: boolean;
+  onApprove: (jobId: string) => void;
+  onReject: (jobId: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <RailBlock title={t("chat.pendingApprovals")}>
+      {dm ? (
+        <p className="text-muted-2 text-xs">{t("chat.approvalsNoRoom")}</p>
+      ) : jobs.length === 0 ? (
+        <p className="text-muted-2 text-xs">
+          {loading ? t("chat.approvalsLoading") : t("chat.noPendingApprovals")}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2.5">
+          {jobs.map((job) => {
+            const pending = job.pending_approval!;
+            const args = approvalArgs(pending.arguments);
+            return (
+              <li
+                key={job.id}
+                className="border-amber/[0.34] bg-amber/[0.04] overflow-hidden rounded-[10px] border px-2.5 py-2"
+              >
+                <div className="flex items-center gap-[7px]">
+                  <ShieldAlert className="text-amber size-[13px] shrink-0" aria-hidden="true" />
+                  <strong className="text-bone min-w-0 flex-1 truncate text-xs font-medium" title={job.prompt}>
+                    {job.prompt.split("\n")[0] || t("agent.untitledRun")}
+                  </strong>
+                </div>
+                <span className="border-amber/[0.3] bg-ink-950/40 text-amber mt-2 inline-flex h-5 items-center gap-[5px] rounded border px-1.5 font-mono text-2xs">
+                  <Terminal className="size-[10px]" aria-hidden="true" />
+                  {pending.tool}
+                </span>
+                {args.length > 0 ? (
+                  <div className="border-edge-1 bg-ink-950/60 mt-2 rounded border px-2 py-1.5 font-mono text-2xs leading-[1.6]">
+                    {args.map(([key, value]) => (
+                      <div key={key} className="grid grid-cols-[64px_minmax(0,1fr)] gap-2 py-px">
+                        <span className="text-faint">{key}</span>
+                        <span className="text-bone-2 overflow-wrap-anywhere">{value}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="mt-2 flex items-center gap-[7px]">
+                  <button
+                    type="button"
+                    onClick={() => onApprove(job.id)}
+                    disabled={deciding}
+                    className="bg-amber border-amber hover:bg-amber-2 hover:border-amber-2 inline-flex h-[26px] items-center gap-[5px] rounded-md border px-2.5 text-xs font-semibold text-ink-950 transition-colors disabled:opacity-60"
+                  >
+                    <Check className="size-[12px]" aria-hidden="true" />
+                    {t("agent.approveWrite")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onReject(job.id)}
+                    disabled={deciding}
+                    className="border-edge-2 bg-ink-750/55 hover:border-edge-3 hover:bg-ink-750 text-bone-2 inline-flex h-[26px] items-center gap-[5px] rounded-md border px-2.5 text-xs font-medium transition-colors disabled:opacity-60"
+                  >
+                    <X className="size-[12px]" aria-hidden="true" />
+                    {t("agent.reject")}
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="text-faint mt-2 text-2xs">{t("chat.approvalsHint")}</p>
     </RailBlock>
   );
 }

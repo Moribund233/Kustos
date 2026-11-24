@@ -5536,6 +5536,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/repositories/{repo_id}/agent/pending-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Pending Approvals
+         * @description 列出本房间中当前用户有权决定的挂起审批作业（聊天就地审批面板用）。
+         */
+        get: operations["list_pending_approvals_api_v1_repositories__repo_id__agent_pending_approvals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repositories/{repo_id}/agent/jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -16310,6 +16330,41 @@ export interface operations {
                 "application/json": components["schemas"]["CreateJobRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_pending_approvals_api_v1_repositories__repo_id__agent_pending_approvals_get: {
+        parameters: {
+            query: {
+                /** @description 来源房间 id */
+                source_room_id: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
