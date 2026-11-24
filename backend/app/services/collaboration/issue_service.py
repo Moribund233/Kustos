@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import select, func, or_
 
-from app.models import Issue, Label, IssueComment, PullRequestIssueLink
+from app.models import Issue, Label, IssueComment, PullRequestIssueLink, User
 from app.services.repository.repository_service import get_accessible_repository_ids
 from app.core.exception import ValidationException, NotFoundException
 from app.core.permissions import ensure_author_or_admin
@@ -23,6 +23,7 @@ from app.utils.db_utils import paginate, get_next_sequence_number, get_issue_or_
 from app.services.realtime.event_service import broadcast_issue_created
 from app.services.realtime.room_service import RoomService
 from app.services.repository.activity_service import try_record_activity
+from app.services.messaging import notification_events
 import logging
 
 logger = logging.getLogger(__name__)
@@ -286,6 +287,18 @@ async def create_issue(
         repository_id=repository_id, actor_id=author_id,
         entity_type="issue", entity_id=issue.id,
         action="opened", details=issue.title, db=db,
+    )
+
+    # 站内通知：仓库关注者 + 指派人
+    await notification_events.notify_issue_opened(
+        db,
+        repository_id=repository_id,
+        issue_id=issue.id,
+        issue_number=issue.issue_number,
+        title=issue.title,
+        actor_id=author_id,
+        actor_username=issue.author.username if issue.author else "unknown",
+        assignee_id=assignee_id,
     )
 
     return build_issue_response(issue)
@@ -734,6 +747,8 @@ async def update_issue(
             raise ValidationException(detail="Invalid priority", error_code="issue_invalid_priority")
         issue.priority = priority
 
+    # 指派变更单独通知：改标题/优先级是编辑，换人却是「这件事交给你了」
+    previous_assignee = issue.assignee_id
     if assignee_id is not None:
         issue.assignee_id = assignee_id
 
@@ -745,6 +760,21 @@ async def update_issue(
     await db.flush()
     await db.refresh(issue)
     issue = await _reload_for_response(db, issue)
+
+    if assignee_id is not None and assignee_id != previous_assignee:
+        actor = (
+            await db.execute(select(User).filter(User.id == user_id))
+        ).scalar_one_or_none()
+        await notification_events.notify_issue_assigned(
+            db,
+            repository_id=repository_id,
+            issue_id=issue.id,
+            issue_number=issue.issue_number,
+            title=issue.title,
+            assignee_id=assignee_id,
+            actor_id=user_id,
+            actor_username=actor.username if actor else "unknown",
+        )
 
     return build_issue_response(issue)
 
@@ -881,6 +911,35 @@ async def create_issue_comment(
     db.add(comment)
     await db.flush()
     await db.refresh(comment)
+
+    # 站内通知：作者 / 指派人 / 正文里 @ 到的人
+    commenter = (
+        await db.execute(select(User).filter(User.id == author_id))
+    ).scalar_one_or_none()
+    commenter_username = commenter.username if commenter else "unknown"
+
+    await notification_events.notify_issue_comment(
+        db,
+        repository_id=repository_id,
+        issue_id=issue.id,
+        issue_number=issue.issue_number,
+        issue_title=issue.title,
+        author_id=issue.author_id,
+        assignee_id=issue.assignee_id,
+        commenter_id=author_id,
+        commenter_username=commenter_username,
+        content=content,
+    )
+    await notification_events.notify_mentions(
+        db,
+        repository_id=repository_id,
+        content=content,
+        actor_id=author_id,
+        actor_username=commenter_username,
+        target_type="issue",
+        target_id=issue.id,
+        label=f"Issue #{issue.issue_number}",
+    )
 
     return build_issue_comment_response(comment)
 

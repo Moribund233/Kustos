@@ -17,6 +17,7 @@ from app.core.exception import NotFoundException, ValidationException, Authoriza
 from app.core.permissions import Action, has_repo_action
 from app.utils.db_utils import paginate, get_next_sequence_number
 from app.utils.response_builder import build_pagination_response
+from app.services.messaging import notification_events
 from app.utils.git_utils import (
     create_git_tag as git_create_tag,
     delete_git_tag as git_delete_tag,
@@ -252,6 +253,21 @@ async def create_release(
     db.add(release)
     await db.flush()
     await db.refresh(release)
+
+    # 站内通知：仓库关注者。草稿不发——还没打算让别人看到
+    if not is_draft:
+        actor = (
+            await db.execute(select(User).filter(User.id == author_id))
+        ).scalar_one_or_none()
+        await notification_events.notify_release_published(
+            db,
+            repository_id=repository_id,
+            release_id=release.id,
+            tag_name=tag_name,
+            name=name,
+            actor_id=author_id,
+            actor_username=actor.username if actor else "unknown",
+        )
 
     return build_release_response(release)
 

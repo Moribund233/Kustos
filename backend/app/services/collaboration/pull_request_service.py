@@ -39,6 +39,7 @@ from app.utils.git_utils import (
 )
 from app.services.integration.build_service import BuildService
 from app.services.search.search_service import SearchService
+from app.services.messaging import notification_events
 from app.services.repository.activity_service import try_record_activity
 from app.services.collaboration.pr_activity_service import record_activity as record_pr_activity
 from app.services.collaboration.pr_issue_link_service import (
@@ -299,12 +300,15 @@ async def create_pull_request(
     await auto_link_from_description(db, pr, author_id)
     pr = await _reload_for_response(db, pr)
 
+    # 作者名在两个地方要用（广播与通知），先取出来——
+    # 放进下面那个 try 里会让通知路径拿到可能未绑定的变量
+    author_result = await db.execute(select(User).filter(User.id == author_id))
+    author = author_result.scalar_one_or_none()
+    author_username = author.username if author else "unknown"
+
     try:
         room = await RoomService.get_repository_room(db, repository_id)
         if room:
-            result = await db.execute(select(User).filter(User.id == author_id))
-            author = result.scalar_one_or_none()
-            author_username = author.username if author else "unknown"
             await broadcast_pr_opened(
                 room_id=room.id, pr_id=pr.id, title=pr.title,
                 opener_id=author_id, opener_username=author_username,
@@ -317,6 +321,17 @@ async def create_pull_request(
         repository_id=repository_id, actor_id=author_id,
         entity_type="pull_request", entity_id=pr.id,
         action="opened", details=pr.title, db=db,
+    )
+
+    # 站内通知：仓库关注者
+    await notification_events.notify_pull_request_opened(
+        db,
+        repository_id=repository_id,
+        pr_id=pr.id,
+        pr_number=pr.pr_number,
+        title=pr.title,
+        actor_id=author_id,
+        actor_username=author_username,
     )
 
     return build_pr_response(pr)
@@ -763,6 +778,18 @@ async def merge_pull_request(
         action="merged", details=pr.title, db=db,
     )
 
+    # 站内通知：作者 + 仓库关注者
+    await notification_events.notify_pr_merged(
+        db,
+        repository_id=repository_id,
+        pr_id=pr.id,
+        pr_number=pr.pr_number,
+        pr_title=pr.title,
+        author_id=pr.author_id,
+        merger_id=merger_id,
+        merger_username=merger.username,
+    )
+
     response = build_pr_response(pr)
     if closed_issue_numbers:
         response["closed_issues"] = closed_issue_numbers
@@ -824,18 +851,53 @@ async def create_pr_comment(
     await db.flush()
     await db.refresh(comment)
 
+    commenter = (
+        await db.execute(select(User).filter(User.id == author_id))
+    ).scalar_one_or_none()
+    commenter_username = commenter.username if commenter else "unknown"
+
     try:
         room = await RoomService.get_repository_room(db, repository_id)
         if room:
-            author_result = await db.execute(select(User).filter(User.id == author_id))
-            author = author_result.scalar_one_or_none()
             await broadcast_pr_comment_added(
                 room_id=room.id, pr_id=pr.id, comment_id=comment.id,
-                commenter_id=author_id, commenter_username=author.username if author else "unknown",
+                commenter_id=author_id, commenter_username=commenter_username,
                 content=content,
             )
     except Exception as e:
         logger.warning("Failed to broadcast PR comment event: %s", e)
+
+    # 站内通知：PR 作者 / 父评论作者 / 正文里 @ 到的人
+    parent_author_id = None
+    if parent_id:
+        parent_row = (
+            await db.execute(select(PRComment.author_id).filter(PRComment.id == parent_id))
+        ).scalar_one_or_none()
+        parent_author_id = parent_row
+
+    await notification_events.notify_pr_comment(
+        db,
+        repository_id=repository_id,
+        pr_id=pr.id,
+        pr_number=pr.pr_number,
+        pr_title=pr.title,
+        author_id=pr.author_id,
+        commenter_id=author_id,
+        commenter_username=commenter_username,
+        content=content,
+        parent_author_id=parent_author_id,
+    )
+    # @提及单独一条：偏好表里它是独立开关，语义也是「有人在找你」
+    await notification_events.notify_mentions(
+        db,
+        repository_id=repository_id,
+        content=content,
+        actor_id=author_id,
+        actor_username=commenter_username,
+        target_type="pull_request",
+        target_id=pr.id,
+        label=f"PR #{pr.pr_number}",
+    )
 
     return build_pr_comment_response(comment)
 
@@ -909,18 +971,46 @@ async def create_pr_review(
         await db.refresh(review)
         review_obj = review
 
+    reviewer = (
+        await db.execute(select(User).filter(User.id == reviewer_id))
+    ).scalar_one_or_none()
+    reviewer_username = reviewer.username if reviewer else "unknown"
+
     try:
         room = await RoomService.get_repository_room(db, repository_id)
         if room:
-            reviewer_result = await db.execute(select(User).filter(User.id == reviewer_id))
-            reviewer = reviewer_result.scalar_one_or_none()
             await broadcast_pr_review_submitted(
                 room_id=room.id, pr_id=pr.id, review_id=review_obj.id,
-                reviewer_id=reviewer_id, reviewer_username=reviewer.username if reviewer else "unknown",
+                reviewer_id=reviewer_id, reviewer_username=reviewer_username,
                 state=status,
             )
     except Exception as e:
         logger.warning("Failed to broadcast PR review event: %s", e)
+
+    # 站内通知：只发给 PR 作者（评审是冲着他来的）
+    await notification_events.notify_pr_review_submitted(
+        db,
+        repository_id=repository_id,
+        pr_id=pr.id,
+        pr_number=pr.pr_number,
+        pr_title=pr.title,
+        author_id=pr.author_id,
+        reviewer_id=reviewer_id,
+        reviewer_username=reviewer_username,
+        state=status,
+    )
+    # 评审意见里 @ 到的人也要收到提及通知
+    if comment:
+        await notification_events.notify_mentions(
+            db,
+            repository_id=repository_id,
+            content=comment,
+            actor_id=reviewer_id,
+            actor_username=reviewer_username,
+            target_type="pull_request",
+            target_id=pr.id,
+            label=f"PR #{pr.pr_number}",
+        )
 
     return build_pr_review_response(review_obj)
 
