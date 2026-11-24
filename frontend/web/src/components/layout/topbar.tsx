@@ -2,7 +2,7 @@ import { Bell, Bot, BookOpen, PanelLeft, Plus, Search, Zap } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Lamp } from "@/components/kit/kit";
@@ -32,13 +32,42 @@ interface NotificationItem {
   message: string;
   is_read: boolean;
   created_at: string;
+  /** 服务端补的跳转字段：不保证存在（查询失败时退化为不可跳转）。 */
+  repository_path?: string | null;
+  target_type?: string | null;
+  target_number?: number | null;
 }
 
-/** 通知类型的图标与色调映射；未知类型回落到中性。 */
+/**
+ * 通知 → 站内地址。
+ *
+ * PR 与 Issue 都是「列表页 + 查询参数选中」（`?pr=1` / `?issue=1`），没有独立的
+ * 详情路由，因此拼出来的是列表页加参数。缺字段时返回 null：宁可不可点，
+ * 也不要跳到一个空页面。
+ */
+function notificationHref(item: NotificationItem): string | null {
+  const base = item.repository_path;
+  const number = item.target_number;
+  if (!base || number == null) return null;
+  if (item.target_type === "pull_request") return `/${base}/pull-requests?pr=${number}`;
+  if (item.target_type === "issue") return `/${base}/issues?issue=${number}`;
+  return null;
+}
+
+/**
+ * 通知类型的图标与色调映射；未知类型回落到中性。
+ *
+ * 键取自后端真正会写入的 `type`：目前服务端只有请求评审会落库
+ * （`pr_review_request_service` 写 `review_requested`），模型注释里另列了
+ * `pull_request` / `issue` / `review` / `comment`，一并留着以便有人接上。
+ */
 const NOTIF_STYLE: Record<string, { icon: typeof Bot; tone: string }> = {
   pr: { icon: BookOpen, tone: "text-amber bg-amber/10" },
   pull_request: { icon: BookOpen, tone: "text-amber bg-amber/10" },
+  review: { icon: BookOpen, tone: "text-amber bg-amber/10" },
+  review_requested: { icon: BookOpen, tone: "text-amber bg-amber/10" },
   issue: { icon: Zap, tone: "text-sky bg-sky/10" },
+  comment: { icon: Zap, tone: "text-sky bg-sky/10" },
   agent: { icon: Bot, tone: "text-amber bg-amber/10" },
   mention: { icon: Bell, tone: "text-sage bg-sage/10" },
 };
@@ -68,15 +97,21 @@ export function Topbar() {
   const shortcut = useSearchShortcut();
   const queryClient = useQueryClient();
   const [createRepoOpen, setCreateRepoOpen] = useState(false);
+  /** 通知弹层开合：点击一条后要主动关掉，因此受控。 */
+  const [notifOpen, setNotifOpen] = useState(false);
+  const navigate = useNavigate();
   // 新建 Issue / PR 落在当前仓库的同名子页；实例级页面上回落到最近仓库
   const repoBase = useRepoBase();
 
   const { data: notifications, isPending: notificationsPending } = useApiQuery<NotificationItem[]>({
     queryKey: ["notifications"],
     queryFn: async () => {
-      const res = await api.GET("/api/v1/notifications", { params: { query: { page: 1, limit: 20 } } });
-      const payload = res.data as { items?: NotificationItem[] } | undefined;
-      return payload?.items ?? [];
+      // 分页参数是 `skip`/`limit`（不是 `page`）；响应体是
+      // `{ notifications, total }`——不是通用的 `{ items }` 分页壳。
+      // 按 `items` 取会永远拿到 undefined，铃铛便一直是空的。
+      const res = await api.GET("/api/v1/notifications", { params: { query: { skip: 0, limit: 20 } } });
+      const payload = res.data as { notifications?: NotificationItem[] } | undefined;
+      return payload?.notifications ?? [];
     },
   });
 
@@ -130,7 +165,7 @@ export function Topbar() {
         </Link>
 
         {/* 通知 */}
-        <Popover>
+        <Popover open={notifOpen} onOpenChange={setNotifOpen}>
           <PopoverTrigger asChild>
             <button
               type="button"
@@ -185,7 +220,12 @@ export function Topbar() {
                             params: { path: { notification_id: notif.id } },
                           });
                         }
-                        queryClient.invalidateQueries({ queryKey: ["notifications"] });
+                        void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+                        const href = notificationHref(notif);
+                        if (href) {
+                          setNotifOpen(false);
+                          void navigate(href);
+                        }
                       }}
                     >
                       <span className={cn("grid size-[25px] shrink-0 place-items-center rounded-full", style.tone)}>
