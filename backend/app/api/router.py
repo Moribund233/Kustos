@@ -204,6 +204,10 @@ def create_api_router() -> APIRouter:
     from app.api.v1.agent_controller import router as agent_router
     api_v1_router.include_router(agent_router)
 
+    # 11e3-bis. Agent 触发器路由（"值守"规则 CRUD）
+    from app.api.v1.agent_trigger_controller import router as agent_trigger_router
+    api_v1_router.include_router(agent_trigger_router)
+
     # 11f. Build 路由
     from app.api.v1.build_controller import router as build_router
     api_v1_router.include_router(build_router)

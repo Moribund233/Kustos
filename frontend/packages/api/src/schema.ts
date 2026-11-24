@@ -5627,6 +5627,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/repositories/{repo_id}/agent/triggers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Agent Triggers */
+        get: operations["list_agent_triggers_api_v1_repositories__repo_id__agent_triggers_get"];
+        put?: never;
+        /** Create Agent Trigger */
+        post: operations["create_agent_trigger_api_v1_repositories__repo_id__agent_triggers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repositories/{repo_id}/agent/triggers/{trigger_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Agent Trigger */
+        delete: operations["delete_agent_trigger_api_v1_repositories__repo_id__agent_triggers__trigger_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Agent Trigger */
+        patch: operations["update_agent_trigger_api_v1_repositories__repo_id__agent_triggers__trigger_id__patch"];
+        trace?: never;
+    };
     "/api/v1/repositories/{repo_id}/builds": {
         parameters: {
             query?: never;
@@ -6310,6 +6346,14 @@ export interface components {
             clear_api_key: boolean;
         };
         /**
+         * AgentModelItem
+         * @description 单个模型条目（上游返回 ``{id: ...}`` 对象的原样投影）
+         */
+        AgentModelItem: {
+            /** Id */
+            id: string;
+        };
+        /**
          * AgentModelsRequest
          * @description 模型发现请求（POST 体：与 GET 同义，但允许携带一次性密钥）
          */
@@ -6329,6 +6373,41 @@ export interface components {
              * @description 一次性密钥（仅本次请求在内存使用，不落库）——用于验证刚填入但尚未保存的 key 时顺带取模型列表
              */
             api_key?: string | null;
+        };
+        /**
+         * AgentModelsResponse
+         * @description 模型列表响应。
+         *
+         *     失败路径同样是 200：``source="static"`` 表示回落到目录里的静态兜底，
+         *     此时 ``error_code`` 说明为什么没拿到远端结果，前端据此决定下拉是否可用。
+         */
+        AgentModelsResponse: {
+            /** Models */
+            models?: components["schemas"]["AgentModelItem"][];
+            /**
+             * Source
+             * @description remote（上游实时）/ static（目录兜底）
+             */
+            source: string;
+            /** Base Url */
+            base_url?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /**
+             * Error Code
+             * @description 兜底原因的稳定错误码（agent_key_missing 等）
+             */
+            error_code?: string | null;
+            /**
+             * Error
+             * @description 脱敏后的说明，不含密钥
+             */
+            error?: string | null;
+            /**
+             * Key Source
+             * @description request 表示用了本次传入的一次性密钥
+             */
+            key_source?: string | null;
         };
         /** ApprovalRequest */
         ApprovalRequest: {
@@ -6706,6 +6785,36 @@ export interface components {
              * @default true
              */
             create_git_tag: boolean;
+        };
+        /** CreateTriggerRequest */
+        CreateTriggerRequest: {
+            /**
+             * Event Type
+             * @description 触发事件类型，可选值：push, build_failed, schedule
+             */
+            event_type: string;
+            /**
+             * Prompt Template
+             * @description prompt 模板（支持 {branch}/{sha} 等占位）
+             */
+            prompt_template: string;
+            /**
+             * Target Room Id
+             * @description 结论回帖的房间；None=不回帖
+             */
+            target_room_id?: string | null;
+            /**
+             * Min Interval Seconds
+             * @description 同一规则两次触发的最小间隔（秒，0=不节流）
+             * @default 0
+             */
+            min_interval_seconds: number;
+            /**
+             * Enabled
+             * @description 是否启用
+             * @default true
+             */
+            enabled: boolean;
         };
         /**
          * CreateWebhookRequest
@@ -8031,6 +8140,45 @@ export interface components {
              */
             api_key?: string | null;
         };
+        /** TriggerListResponse */
+        TriggerListResponse: {
+            /** Triggers */
+            triggers: components["schemas"]["TriggerResponse"][];
+        };
+        /**
+         * TriggerResponse
+         * @description 单条触发规则（响应模型，字段与 ORM 一一对应）。
+         */
+        TriggerResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Repository Id
+             * Format: uuid
+             */
+            repository_id: string;
+            /** Event Type */
+            event_type: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Target Room Id */
+            target_room_id?: string | null;
+            /** Prompt Template */
+            prompt_template: string;
+            /** Min Interval Seconds */
+            min_interval_seconds: number;
+            /** Last Fired At */
+            last_fired_at?: string | null;
+            /** Created By */
+            created_by?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
         /** UpdateBuildRequest */
         UpdateBuildRequest: {
             /** Status */
@@ -8089,6 +8237,32 @@ export interface components {
              * @description 是否为预发布版本
              */
             is_prerelease?: boolean | null;
+        };
+        /**
+         * UpdateTriggerRequest
+         * @description 部分更新：未出现的字段不动；显式 null 表示清空该字段。
+         */
+        UpdateTriggerRequest: {
+            /**
+             * Enabled
+             * @description 启用/禁用
+             */
+            enabled?: boolean | null;
+            /**
+             * Prompt Template
+             * @description prompt 模板
+             */
+            prompt_template?: string | null;
+            /**
+             * Target Room Id
+             * @description 回帖房间；传 null 清空
+             */
+            target_room_id?: string | null;
+            /**
+             * Min Interval Seconds
+             * @description 节流间隔（秒）
+             */
+            min_interval_seconds?: number | null;
         };
         /**
          * UpdateWebhookRequest
@@ -8886,7 +9060,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AgentModelsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8919,7 +9093,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AgentModelsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -16314,6 +16488,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agent_triggers_api_v1_repositories__repo_id__agent_triggers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agent_trigger_api_v1_repositories__repo_id__agent_triggers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTriggerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_agent_trigger_api_v1_repositories__repo_id__agent_triggers__trigger_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_agent_trigger_api_v1_repositories__repo_id__agent_triggers__trigger_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTriggerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerResponse"];
                 };
             };
             /** @description Validation Error */

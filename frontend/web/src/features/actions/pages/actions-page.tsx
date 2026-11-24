@@ -1,17 +1,31 @@
+import { CalendarClock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { RepoTabs } from "@/components/layout/repo-tabs";
+import { Stage, type DockTab } from "@/components/kit/kit";
 import { BuildsSection } from "@/features/settings/components/builds-section";
+import { TriggersPanel } from "@/features/actions/triggers-panel";
 import { useRepoStore } from "@/stores/repo-store";
 
 /**
  * Actions 页：仓库构建（CI 回调）列表与日志。
  *
- * 触发器/Agent 运行后续会以右缘浮窗并入这一页。
+ * 右缘 dock 挂「值守规则」——Agent 在 push / 构建失败 / 定时巡航时自动执行
+ * 的触发器。规则与构建同源（都围绕 CI 与 push 事件），因此收进本页浮层。
  */
 export function ActionsPage() {
   const { t } = useTranslation();
   const repo = useRepoStore((state) => state.current);
+
+  const dock: DockTab[] = [
+    {
+      id: "triggers",
+      icon: CalendarClock,
+      label: t("actions.dockTriggers"),
+      kicker: t("actions.dockTriggersKicker"),
+      ariaLabel: t("actions.dockTriggersAria"),
+    },
+  ];
 
   return (
     <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
@@ -27,13 +41,17 @@ export function ActionsPage() {
 
       <RepoTabs />
 
-      <div className="mt-4">
+      <Stage
+        className="mt-4"
+        dock={dock}
+        panel={() => <TriggersPanel />}
+      >
         {repo ? (
           <BuildsSection repoId={repo.id} />
         ) : (
           <p className="text-muted-2 text-xs">{t("settings.noRepo")}</p>
         )}
-      </div>
+      </Stage>
     </div>
   );
 }

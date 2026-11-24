@@ -111,15 +111,56 @@ class AgentTriggerService:
         await db.refresh(trig)
         return trig
 
-    async def delete_trigger(self, db: AsyncSession, trigger_id: uuid.UUID) -> bool:
+    async def update_trigger(
+        self,
+        db: AsyncSession,
+        repository_id: uuid.UUID,
+        trigger_id: uuid.UUID,
+        data: dict,
+    ) -> Optional[AgentTrigger]:
+        """部分更新规则；带仓库归属校验，跨仓/不存在返回 None。
+
+        只接受白名单字段，避免把任意请求键写进 ORM 对象。``data`` 来自
+        controller 的 ``model_dump(exclude_unset=True)``，未出现的键不更新。
+        """
         trig = (
-            await db.execute(select(AgentTrigger).where(AgentTrigger.id == trigger_id))
+            await db.execute(
+                select(AgentTrigger).where(
+                    AgentTrigger.id == trigger_id,
+                    AgentTrigger.repository_id == repository_id,
+                )
+            )
         ).scalar_one_or_none()
         if trig is None:
-            return False
+            return None
+        for field in (
+            "enabled",
+            "prompt_template",
+            "target_room_id",
+            "min_interval_seconds",
+        ):
+            if field in data:
+                setattr(trig, field, data[field])
+        await db.commit()
+        await db.refresh(trig)
+        return trig
+
+    async def delete_trigger(
+        self,
+        db: AsyncSession,
+        trigger_id: uuid.UUID,
+        repository_id: Optional[uuid.UUID] = None,
+    ) -> Optional[AgentTrigger]:
+        """删除规则；给定 repository_id 时带归属校验。返回被删对象，不存在返回 None。"""
+        stmt = select(AgentTrigger).where(AgentTrigger.id == trigger_id)
+        if repository_id is not None:
+            stmt = stmt.where(AgentTrigger.repository_id == repository_id)
+        trig = (await db.execute(stmt)).scalar_one_or_none()
+        if trig is None:
+            return None
         await db.delete(trig)
         await db.commit()
-        return True
+        return trig
 
     # ---- 派发 ----
 
