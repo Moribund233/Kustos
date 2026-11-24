@@ -17,6 +17,11 @@ import {
 } from "@/components/kit/kit";
 import { SkeletonRows } from "@/components/kit/skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  buildContributionGrid,
+  summarizeContributions,
+  type ContributionCell,
+} from "@/features/overview/lib/contributions";
 import { api } from "@/lib/api/client";
 import { formatRelative } from "@/lib/datetime/format";
 import { useApiQuery } from "@/lib/api/hooks";
@@ -176,6 +181,48 @@ interface QueueRow {
 const PR_STATUS_TONE: Record<string, Tone> = { open: "warn", merged: "good", closed: "bad" };
 
 /**
+ * 动态流动作 → 状态灯色调。
+ *
+ * 取值来自后端写入 Activity 时的字面量（issue_service / pull_request_service /
+ * agent_service）：opened / closed / merged / created / commented / updated。
+ * 未登记的按中性处理，不猜语义。
+ */
+const ACTIVITY_TONE: Record<string, Tone> = {
+  opened: "warn",
+  created: "warn",
+  merged: "good",
+  closed: "bad",
+  commented: "info",
+  updated: "info",
+};
+
+/**
+ * 动态流动作 → i18n 键。
+ *
+ * 面板里的动态流已经有一套 ``overview.verb*`` 文案，这里直接复用而不是另造
+ * ``action_*``：同一个语义在两处用两套键，迟早会翻一个漏一个。
+ */
+const ACTIVITY_VERB: Record<string, string> = {
+  created: "overview.verbCreated",
+  opened: "overview.verbOpened",
+  closed: "overview.verbClosed",
+  merged: "overview.verbMerged",
+  approved: "overview.verbApproved",
+  rejected: "overview.verbRejected",
+  cancelled: "overview.verbCancelled",
+  review_requested: "overview.verbReviewRequested",
+  review_request_removed: "overview.verbReviewRequestRemoved",
+  linked_issue: "overview.verbLinkedIssue",
+  unlinked_issue: "overview.verbUnlinkedIssue",
+  merge_override: "overview.verbMergeOverride",
+};
+
+/** 未登记的动作原样显示字面量，不编造文案。 */
+function activityVerbKey(action: string): string {
+  return ACTIVITY_VERB[action] ?? `overview.verb_${action}`;
+}
+
+/**
  * recent_prs → PR 队列行。
  *
  * 后端无 CI/AI 评审检查数据，检查片区块已删除；仓库名用 repository_id
@@ -241,6 +288,79 @@ function RepoCountBadge({
       <Icon className="size-[10px]" aria-hidden="true" />
       <span className="font-mono">{value ?? 0}</span>
     </span>
+  );
+}
+
+/**
+ * 贡献方格图：近 N 天每天的活动强度。
+ *
+ * 版式按自然周分列（列 = 周、行 = 周一…周日），与 GitHub 贡献图同构，
+ * 「周末没活动」这类规律一眼可辨。色阶按相对最大值分 4 档——小团队一天 3 次
+ * 已经很活跃，绝对阈值会让整张图没有色差。
+ */
+function ContributionGrid({ cells, days = 30 }: { cells: ContributionCell[]; days?: number }) {
+  const { t } = useTranslation();
+  const stats = summarizeContributions(cells);
+  // 按周切片：每 7 个一列，末列可能不足
+  const columns: ContributionCell[][] = [];
+  for (let i = 0; i < cells.length; i += 7) columns.push(cells.slice(i, i + 7));
+
+  const LEVEL_CLASS: Record<number, string> = {
+    0: "bg-bone/[0.055]",
+    1: "bg-sage/20",
+    2: "bg-sage/40",
+    3: "bg-sage/65",
+    4: "bg-sage/90",
+  };
+
+  return (
+    <section aria-label={t("overview.contributionsAria")}>
+      <SectionHead
+        title={t("overview.contributionsTitle", { days })}
+        meta={
+          <span className="text-2xs">
+            {t("overview.contributionsMeta", { total: stats.total, days: stats.activeDays })}
+          </span>
+        }
+      />
+      <div className="border-edge-2 bg-ink-850/30 mt-3 rounded-[10px] border px-4 py-3.5">
+        <div className="flex items-end justify-between gap-4">
+          <div className="flex items-baseline gap-2">
+            <span className="text-bone font-display text-2xl leading-none font-medium tabular-nums">
+              {stats.total}
+            </span>
+            <span className="text-muted-2 text-2xs">{t("overview.contributionsUnit")}</span>
+          </div>
+          <span className="text-faint text-2xs">
+            {t("overview.contributionsStreak", { days: stats.longestStreak })}
+          </span>
+        </div>
+
+        {/* 方格：每列一周，列间留 3px；格子 13px 见方，30 天约 5 列 */}
+        <div className="mt-3 flex gap-[3px]">
+          {columns.map((column, columnIndex) => (
+            <div key={columnIndex} className="flex flex-col gap-[3px]">
+              {column.map((cell) => (
+                <span
+                  key={cell.date}
+                  title={`${cell.date} · ${t("overview.contributionsCell", { count: cell.count })}`}
+                  aria-label={`${cell.date}: ${cell.count}`}
+                  className={`size-[13px] rounded-[3px] ${LEVEL_CLASS[cell.level]}`}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+
+        <div className="text-faint mt-2.5 flex items-center gap-1.5 text-2xs">
+          <span>{t("overview.contributionsLess")}</span>
+          {[0, 1, 2, 3, 4].map((level) => (
+            <span key={level} aria-hidden="true" className={`size-[10px] rounded-[2px] ${LEVEL_CLASS[level]}`} />
+          ))}
+          <span>{t("overview.contributionsMore")}</span>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -343,9 +463,31 @@ export function OverviewPage() {
   const assignedCount = dash && user ? dash.recent_issues.filter((issue) => issue.assignee?.id === user.id).length : 0;
   const queueCount = prRows.length + issueRows.length;
   const displayName = user?.full_name || user?.username || "";
+  /**
+   * 贡献方格：后端只给稀疏 map（有活动的日期），这里补齐成连续网格。
+   * 用 useMemo 而不是每次渲染重算——它按天遍历，没必要跟着无关状态跑。
+   */
+  const contributionCells = useMemo(
+    () => buildContributionGrid(dash?.contributions_by_day ?? {}, 30),
+    [dash?.contributions_by_day],
+  );
+  /**
+   * 动态流：过滤 + 截断。
+   *
+   * ``agent_job`` 这类记录每问一次 Agent 就写一条，会把真正的协作动态（开 PR、
+   * 合并、评审）挤到看不见——概览页要的是「团队发生了什么」，不是逐条作业日志。
+   * 只留 4 条：再多就盖过左栏的待办，且这里本来就是扫一眼的位置。
+   */
+  const recentActivities = useMemo(
+    () =>
+      (dash?.recent_activities ?? [])
+        .filter((activity) => activity.entity_type !== "agent_job")
+        .slice(0, 4),
+    [dash?.recent_activities],
+  );
 
   return (
-    <Stage dock={dock} panel={(tab) => <OverviewPanel tab={tab} dash={dash ?? null} user={user} repoCount={repos.length} onRetry={() => void refetch()} />} className="mx-auto w-full max-w-[1560px] px-[34px] pt-[30px] pb-20">
+    <Stage dock={dock} panel={(tab) => <OverviewPanel tab={tab} dash={dash ?? null} user={user} repoCount={repos.length} onRetry={() => void refetch()} />} className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
       {/* 页头 */}
       <header className="mb-[30px] flex items-end justify-between gap-8">
         <div className="min-w-0">
@@ -397,7 +539,7 @@ export function OverviewPage() {
       ) : dash ? (
         <>
           {/* 队列速览 */}
-          <dl aria-label={t("overview.yourQueue")} className="border-edge-2 border-y mb-11 grid grid-cols-4">
+          <dl aria-label={t("overview.yourQueue")} className="border-edge-2 border-y mb-9 grid grid-cols-4">
             {buildWatchStats(dash).map((stat, index, stats) => (
               <div
                 key={stat.label}
@@ -420,87 +562,141 @@ export function OverviewPage() {
             ))}
           </dl>
 
-          {/* 待办队列 */}
-          <section aria-label={t("overview.awaitingReviewAria")}>
-            <SectionHead
-              title={t("overview.awaitingReviewAria")}
-              count={queueCount}
-              meta={
-                <Link to={repoSegmentHref(repoBase, "pull-requests")} className="text-muted-2 hover:text-amber transition-colors">
-                  {t("overview.allPullRequests")}
-                </Link>
-              }
-            />
+          {/**
+           * 主体双栏。
+           *
+           * 左栏是「要做的事」——待办队列 + 活跃仓库，读者来这里是为了处理；
+           * 右栏是「发生了什么」——贡献方格图与近期动态，供扫一眼找感觉。
+           * 单栏时代这两类信息上下串排，在 1920 上会拉成一长条、行尾文字贴边，
+           * 且大量横向空间空着；分栏后每栏都有实质内容，密度与可读性同时回来。
+           *
+           * 用 12 栅格而不是 1:1：左栏要容纳 PR/Issue 行的标题+分支+作者，
+           * 右栏只有图和短动态，7:5 才不浪费。
+           * 窄屏（<lg）折回单栏，保证笔记本上不会挤成两条细缝。
+           */}
+          <div className="grid grid-cols-1 gap-x-10 gap-y-9 lg:grid-cols-12">
+            {/* 左栏：待办队列 + 活跃仓库 */}
+            <div className="min-w-0 lg:col-span-7">
+              <section aria-label={t("overview.awaitingReviewAria")}>
+                <SectionHead
+                  title={t("overview.awaitingReviewAria")}
+                  count={queueCount}
+                  meta={
+                    <Link to={repoSegmentHref(repoBase, "pull-requests")} className="text-muted-2 hover:text-amber transition-colors">
+                      {t("overview.allPullRequests")}
+                    </Link>
+                  }
+                />
 
-            {queueCount === 0 ? (
-              <p className="text-muted-2 py-7 text-center text-sm">{t("overview.noTodo")}</p>
-            ) : (
-              <div className="flex flex-col gap-2 pt-1">
-                {prRows.length ? (
-                  <QueueGroup title="Pull requests" count={prRows.length} note={t("overview.notClosed", { count: openPrCount })}>
-                    {prRows.map((row) => (
-                      <ReviewRow key={row.id} row={row} />
-                    ))}
-                  </QueueGroup>
-                ) : null}
-                {issueRows.length ? (
-                  <QueueGroup title="Issues" count={issueRows.length} note={t("overview.assignedToYou", { count: assignedCount })}>
-                    {issueRows.map((row) => (
-                      <ReviewRow key={row.id} row={row} />
-                    ))}
-                  </QueueGroup>
-                ) : null}
-              </div>
-            )}
-          </section>
+                {queueCount === 0 ? (
+                  <p className="text-muted-2 py-7 text-center text-sm">{t("overview.noTodo")}</p>
+                ) : (
+                  <div className="flex flex-col gap-2 pt-1">
+                    {prRows.length ? (
+                      <QueueGroup title="Pull requests" count={prRows.length} note={t("overview.notClosed", { count: openPrCount })}>
+                        {prRows.map((row) => (
+                          <ReviewRow key={row.id} row={row} />
+                        ))}
+                      </QueueGroup>
+                    ) : null}
+                    {issueRows.length ? (
+                      <QueueGroup title="Issues" count={issueRows.length} note={t("overview.assignedToYou", { count: assignedCount })}>
+                        {issueRows.map((row) => (
+                          <ReviewRow key={row.id} row={row} />
+                        ))}
+                      </QueueGroup>
+                    ) : null}
+                  </div>
+                )}
+              </section>
 
-          {/* 活跃仓库 */}
-          <section aria-label={t("overview.activeRepos")} className="mt-10">
-            <SectionHead title={t("overview.activeRepos")} meta={t("overview.byRecentUpdate")} />
-            <div className="pt-0.5">
-              <div className="border-edge-1 flex items-center gap-2 border-b py-3.5 pb-2">
-                <span className="text-muted text-2xs font-semibold tracking-[0.13em] uppercase">{user?.username ?? t("overview.all")}</span>
-                <span className="rounded-full bg-bone/[0.06] px-1.5 font-mono text-2xs leading-[15px] text-muted-2">{repos.length}</span>
-                <span className="text-faint ml-auto text-2xs">{t("overview.allAccessibleRepos")}</span>
-              </div>
-              {repos.length === 0 ? (
-                <p className="text-muted-2 py-7 text-center text-sm">{t("overview.noRepos")}</p>
-              ) : (
-                repos.map((repo, index) => (
-                  <button
-                    key={repo.id}
-                    type="button"
-                    className="border-edge-1 hover:bg-ink-750/35 grid w-full grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-3.5 border-b py-3 pl-0 rounded-md text-left transition-colors last:border-b-0"
-                    onClick={() => {
-                      void navigate(`/${repo.path}/code`);
-                    }}
-                  >
-                    <RepoGlyph letter={(repo.name[0] ?? "?").toLowerCase()} tone={GLYPH_TONES[index % GLYPH_TONES.length]} />
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-bone flex items-center gap-[7px] text-sm font-medium leading-snug">
-                        {repo.name}
-                        <span className="border-edge-2 inline-flex h-[17px] items-center rounded-full border px-[7px] text-2xs font-medium text-muted">
-                          {repo.is_public ? "Public" : "Private"}
+              {/* 活跃仓库 */}
+              <section aria-label={t("overview.activeRepos")} className="mt-9">
+                <SectionHead title={t("overview.activeRepos")} meta={t("overview.byRecentUpdate")} />
+                <div className="pt-0.5">
+                  <div className="border-edge-1 flex items-center gap-2 border-b py-3.5 pb-2">
+                    <span className="text-muted text-2xs font-semibold tracking-[0.13em] uppercase">{user?.username ?? t("overview.all")}</span>
+                    <span className="rounded-full bg-bone/[0.06] px-1.5 font-mono text-2xs leading-[15px] text-muted-2">{repos.length}</span>
+                    <span className="text-faint ml-auto text-2xs">{t("overview.allAccessibleRepos")}</span>
+                  </div>
+                  {repos.length === 0 ? (
+                    <p className="text-muted-2 py-7 text-center text-sm">{t("overview.noRepos")}</p>
+                  ) : (
+                    repos.map((repo, index) => (
+                      <button
+                        key={repo.id}
+                        type="button"
+                        className="border-edge-1 hover:bg-ink-750/35 grid w-full grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-3.5 rounded-md border-b py-3 pl-0 text-left transition-colors last:border-b-0"
+                        onClick={() => {
+                          void navigate(`/${repo.path}/code`);
+                        }}
+                      >
+                        <RepoGlyph letter={(repo.name[0] ?? "?").toLowerCase()} tone={GLYPH_TONES[index % GLYPH_TONES.length]} />
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <span className="text-bone flex flex-wrap items-center gap-[7px] text-sm font-medium leading-snug">
+                            {repo.name}
+                            <span className="border-edge-2 inline-flex h-[17px] items-center rounded-full border px-[7px] text-2xs font-medium text-muted">
+                              {repo.is_public ? "Public" : "Private"}
+                            </span>
+                            <RepoCountBadge icon={Star} value={repo.star_count} label={t("overview.starsLabel")} />
+                            <RepoCountBadge icon={GitFork} value={repo.fork_count} label={t("overview.forksLabel")} />
+                            <RepoCountBadge icon={Eye} value={repo.watch_count} label={t("overview.watchLabel")} />
+                          </span>
+                          <span className="text-muted-2 text-2xs leading-snug">
+                            {t("overview.defaultBranch")} <span className="font-mono">{repo.default_branch}</span>
+                          </span>
                         </span>
-                        {/* 计数原本挤在右侧三列里，与更新时间抢空间；改成紧跟可见性的小徽标，
-                            同一行读完，右侧只留更新时间。 */}
-                        <RepoCountBadge icon={Star} value={repo.star_count} label={t("overview.starsLabel")} />
-                        <RepoCountBadge icon={GitFork} value={repo.fork_count} label={t("overview.forksLabel")} />
-                        <RepoCountBadge icon={Eye} value={repo.watch_count} label={t("overview.watchLabel")} />
-                      </span>
-                      <span className="text-muted-2 text-2xs leading-snug">
-                        {t("overview.defaultBranch")} <span className="font-mono">{repo.default_branch}</span>
-                      </span>
-                    </span>
-                    <span className="text-muted-2 inline-flex items-center justify-end gap-1.5 text-2xs whitespace-nowrap">
-                      <Lamp tone="info" />
-                      {t("overview.updatedAtShort", { time: formatRelative(repo.updated_at) })}
-                    </span>
-                  </button>
-                ))
-              )}
+                        <span className="text-muted-2 inline-flex items-center justify-end gap-1.5 text-2xs whitespace-nowrap">
+                          <Lamp tone="info" />
+                          {t("overview.updatedAtShort", { time: formatRelative(repo.updated_at) })}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </section>
             </div>
-          </section>
+
+            {/* 右栏：贡献方格图 + 近期动态 */}
+            <div className="flex min-w-0 flex-col gap-9 lg:col-span-5">
+              <ContributionGrid cells={contributionCells} />
+
+              <section aria-label={t("overview.recentActivityAria")}>
+                <SectionHead
+                  title={t("overview.recentActivity")}
+                  count={recentActivities.length}
+                  meta={<span className="text-2xs">{t("overview.recentActivityMeta")}</span>}
+                />
+                {recentActivities.length === 0 ? (
+                  <p className="text-muted-2 py-6 text-center text-sm">{t("overview.noActivity")}</p>
+                ) : (
+                  <ul className="mt-2 flex flex-col">
+                    {recentActivities.map((activity) => (
+                      <li
+                        key={activity.id}
+                        className="border-edge-1 flex items-start gap-2.5 border-b py-2.5 last:border-b-0"
+                      >
+                        <Lamp tone={ACTIVITY_TONE[activity.action] ?? "neutral"} className="mt-[5px]" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-bone-2 text-xs leading-snug">
+                            <span className="text-muted">{activity.actor_username ?? "—"}</span>{" "}
+                            {t(activityVerbKey(activity.action), { defaultValue: activity.action })}{" "}
+                            <span className="text-faint font-mono text-2xs">{activity.entity_type}</span>
+                          </p>
+                          {activity.details ? (
+                            <p className="text-muted-2 mt-0.5 truncate text-2xs">{activity.details}</p>
+                          ) : null}
+                        </div>
+                        <span className="text-faint flex-none font-mono text-2xs">
+                          {formatRelative(activity.created_at)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+          </div>
         </>
       ) : null}
 
