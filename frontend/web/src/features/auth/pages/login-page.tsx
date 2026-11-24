@@ -5,16 +5,15 @@ import {
   Eye,
   EyeOff,
   GitCommitHorizontal,
-  Globe,
-  Lock,
-  ShieldCheck,
+  GitPullRequest,
   Users,
+  UserPlus,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 
-import { BrandMark } from "@/components/brand/brand-mark";
+import { BrandMark, GithubMark, GitlabMark } from "@/components/brand/brand-mark";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -22,11 +21,23 @@ import { useAuthStore } from "@/stores/auth-store";
 const INPUT_CLS =
   "border-edge-2 bg-ink-950/55 text-bone h-[34px] w-full rounded-md border px-3 text-sm transition-colors focus-visible:outline-none placeholder:text-faint focus:border-amber/55 focus:shadow-[0_0_0_3px_rgba(242,174,91,0.08)]";
 
-/** 品牌侧的三条卖点（原型 login-features）。 */
+/** 品牌侧的卖点（原型 login-features）：协议、协作、审批，各一条。 */
 const FEATURES = [
   { icon: GitCommitHorizontal, labelKey: "login.featureGit" },
-  { icon: Bot, labelKey: "login.featureAgent" },
+  { icon: GitPullRequest, labelKey: "login.featureReview" },
   { icon: Users, labelKey: "login.featureRealtime" },
+  { icon: Bot, labelKey: "login.featureAgent" },
+] as const;
+
+/**
+ * 第三方登录入口。
+ *
+ * 品牌图形放在 `components/brand/brand-mark.tsx` 与 Kustos 标记同处维护，
+ * 这里只引用组件，避免在按钮里内联 path。`name` 同时用作按钮文案与 toast 变量。
+ */
+const OAUTH_PROVIDERS = [
+  { name: "GitHub", Icon: GithubMark },
+  { name: "GitLab", Icon: GitlabMark },
 ] as const;
 
 /**
@@ -173,7 +184,7 @@ export function LoginPage() {
           draggable={false}
         />
 
-        {/* 字标 + 自托管胶囊 */}
+        {/* 字标 + 实例身份（selfHosted 胶囊已删：与副标同义，不重复） */}
         <div className="relative z-[1] flex items-start justify-between gap-5">
           <span className="inline-flex items-center gap-3">
             <BrandMark size={42} />
@@ -182,26 +193,20 @@ export function LoginPage() {
                 KUSTOS
               </span>
               <span className="text-faint mt-1 block text-2xs font-semibold tracking-[0.2em]">
-                SELF-HOSTED GIT FORGE
+                {t("login.brandTagline")}
               </span>
             </span>
           </span>
-          <span className="border-edge-1 bg-ink-800/70 text-muted inline-flex h-7 items-center gap-[7px] whitespace-nowrap rounded-full border px-2.5 text-xs">
-            <Lock className="size-3" aria-hidden="true" />
-            {t("auth.selfHosted")}
-          </span>
         </div>
 
-        {/* 宣言区 */}
+        {/* 身份区：实例地址 + 一句话定位，不再堆砌比喻 */}
         <div className="relative z-[1] max-w-[560px] py-[42px] lg:py-[60px]">
           <p className="text-faint text-xs font-semibold tracking-[0.16em] uppercase">{instanceHost}</p>
           <h1
             id="login-brand-title"
             className="font-display text-bone mt-4 text-[clamp(2.7rem,5.4vw,5.1rem)] font-medium tracking-[-0.045em] leading-[0.96]"
           >
-            {t("login.heroLine1")}
-            <br />
-            {t("login.heroLine2")}
+            {t("login.heroTitle")}
           </h1>
           <p className="text-muted mt-6 max-w-[42ch] text-md leading-[1.62]">
             {t("login.heroDesc")}
@@ -216,13 +221,13 @@ export function LoginPage() {
           </ul>
         </div>
 
-        {/* 页脚 */}
+        {/* 页脚：注册口径写实（后端 /api/v1/users 无认证开放），不再说「仅登录」；
+            许可与版本属于仓库与表单侧，左侧只留这一条实例说明 */}
         <footer className="text-faint relative z-[1] flex items-center gap-[18px] text-2xs">
           <span className="text-muted-2 inline-flex items-center gap-[7px]">
-            <ShieldCheck className="size-3" aria-hidden="true" />
-            {t("login.signInOnly")}
+            <UserPlus className="size-3" aria-hidden="true" />
+            {t("login.openSignup")}
           </span>
-          <span className="font-mono ml-auto hidden sm:inline">MIT · {instanceHost}</span>
         </footer>
       </section>
 
@@ -393,15 +398,15 @@ export function LoginPage() {
 
               {/* 第三方登录 */}
               <div className="grid gap-2">
-                {["GitHub", "GitLab"].map((provider) => (
+                {OAUTH_PROVIDERS.map(({ name, Icon }) => (
                   <button
-                    key={provider}
+                    key={name}
                     type="button"
-                    onClick={() => toast.info(t("login.oauthInfo", { provider }))}
+                    onClick={() => toast.info(t("login.oauthInfo", { provider: name }))}
                     className="border-edge-2 bg-ink-750/55 hover:border-edge-3 hover:bg-ink-750 text-muted hover:text-bone inline-flex h-[34px] w-full items-center justify-center gap-2 rounded-md border text-sm font-medium transition-colors"
                   >
-                    <Globe className="size-[15px]" aria-hidden="true" />
-                    {provider}
+                    <Icon size={15} />
+                    {name}
                   </button>
                 ))}
               </div>
@@ -433,7 +438,7 @@ export function LoginPage() {
 
           <p className="text-faint mt-[30px] text-center text-2xs">
             <span className="font-mono">kustos 1.0.0</span> · self-hosted ·{" "}
-            <Link to="/" className="text-muted-2 hover:text-amber-2 underline decoration-edge-2 underline-offset-[3px] transition-colors">
+            <Link to="/preview" className="text-muted-2 hover:text-amber-2 underline decoration-edge-2 underline-offset-[3px] transition-colors">
               {t("login.backToPreview")}
             </Link>
           </p>

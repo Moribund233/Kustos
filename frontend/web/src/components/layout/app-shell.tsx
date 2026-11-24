@@ -4,6 +4,7 @@ import { useLocation, useOutlet } from "react-router";
 import { CommandPaletteProvider } from "@/components/command-palette/command-palette-provider";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { FirstRunPreview } from "@/features/preview/components/first-run-preview";
 import { useUiStore } from "@/stores/ui-store";
 import { cn } from "@/lib/utils";
 
@@ -81,6 +82,8 @@ export function AppShell() {
         </main>
       </div>
       <CommandPaletteProvider />
+      {/* 首次进入的预览浮层：看过/跳过一次后不再出现，不影响本地路由 */}
+      <FirstRunPreview />
     </div>
   );
 }

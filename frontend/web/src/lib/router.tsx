@@ -52,6 +52,9 @@ const AdminPage = lazy(() =>
 const LoginPage = lazy(() =>
   import("@/features/auth/pages/login-page").then((m) => ({ default: m.LoginPage })),
 );
+const PreviewPage = lazy(() =>
+  import("@/features/preview/pages/preview-page").then((m) => ({ default: m.PreviewPage })),
+);
 
 /** 懒加载页面统一包一层落点骨架。 */
 function page(element: ReactNode) {
@@ -76,6 +79,14 @@ export const router = createBrowserRouter([
           <LoginPage />
         </Suspense>
       </AnonOnly>
+    ),
+  },
+  {
+    path: "/preview",
+    element: (
+      <Suspense fallback={<PageFallback />}>
+        <PreviewPage />
+      </Suspense>
     ),
   },
   {
