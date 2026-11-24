@@ -23,7 +23,7 @@ export interface NavSection {
 /**
  * 侧栏导航分区。
  *
- * 与原型一致分三层：个人面（值守 / Agent）、仓库面（代码 / PR / Issue / 聊天）、
+ * 与原型一致分三层：个人面（概览 / Agent）、仓库面（代码 / PR / Issue / 聊天）、
  * 实例面（管理控制台）。`admin` 条目是否可见取决于当前用户的 `is_admin`，
  * 由调用方过滤后再传入。
  */

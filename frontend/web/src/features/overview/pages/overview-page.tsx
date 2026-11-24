@@ -424,7 +424,7 @@ function OverviewSkeleton() {
 }
 
 /**
- * 值守工作台。
+ * 概览工作台。
  *
  * 队列是页面本体；动态流、在线状态与账号事实浮在画布右缘的面板里，
  * 不挤占画布宽度。数据来自 /users/me/dashboard 与 repo-store；

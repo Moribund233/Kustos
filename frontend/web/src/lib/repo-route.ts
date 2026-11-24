@@ -80,7 +80,7 @@ export function repoSegmentHref(base: string | null, segment: RepoSegment): stri
 /**
  * 导航条目在仓库上下文里的实际目标。
  *
- * 个人面（值守、Agent）保持实例级路径；仓库面（代码、PR、Issue、聊天）
+ * 个人面（概览、Agent）保持实例级路径；仓库面（代码、PR、Issue、聊天）
  * 挂到当前仓库前缀下。
  */
 export function navItemHref(

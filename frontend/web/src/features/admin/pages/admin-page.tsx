@@ -222,7 +222,7 @@ function statusTone(status: number): Tone {
 /**
  * 管理控制台入口。
  *
- * 非全局管理员直接回退到值守页（不渲染任何管理界面）；真正的管理台
+ * 非全局管理员直接回退到概览页（不渲染任何管理界面）；真正的管理台
  * 组件只在确认 `is_admin` 后挂载，避免先请求一批注定 403 的管理端点。
  */
 export function AdminPage() {
