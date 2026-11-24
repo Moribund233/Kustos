@@ -191,6 +191,7 @@ Token 由 `token_service` 签发：
 | `activity_controller` | 1 | Activity 列表 | 读 |
 | `search_controller` | 5 + 2 | 代码搜索、定义/引用、索引状态、重建；跨仓全局搜索 | 读 |
 | `agent_controller` | 7 | 作业创建/列表/详情/步骤/取消/批准/拒绝 | 仓库读 + Agent 开关/配额 |
+| `agent_trigger_controller` | 4 | 触发器规则 CRUD：`GET/POST /{repo_id}/agent/triggers`、`PATCH/DELETE /{repo_id}/agent/triggers/{id}` | 列表走 router 级读守卫；写 `REPO_WRITE`（`manage agent triggers`） |
 
 ### 3.3 用户与实时
 

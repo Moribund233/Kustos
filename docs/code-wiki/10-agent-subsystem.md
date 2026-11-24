@@ -284,6 +284,23 @@ arq app.services.agent.worker.WorkerSettings
 - Agent 启用时 bot 自动入驻仓库（developer）与频道；
 - 建房/建仓时幂等加入，失败不阻断主流程。
 
+### 10.4 规则配置入口（REST CRUD）
+
+规则由仓库级 REST 管理，`agent_trigger_controller` 注册在 `backend/app/api/v1/router.py:207-209`，router prefix 走 `get_route_prefix("repositories")`，router 级挂 `require_repo_read()`：
+
+| 方法 | 端点 | 说明 | 守卫 |
+| --- | --- | --- | --- |
+| GET | `/{repo_id}/agent/triggers` | 规则列表（`TriggerListResponse`） | router 级读守卫 |
+| POST | `/{repo_id}/agent/triggers` | 新建规则 | `REPO_WRITE`（`manage agent triggers`） |
+| PATCH | `/{repo_id}/agent/triggers/{id}` | 改启用态/模板/房间/节流 | 同上 |
+| DELETE | `/{repo_id}/agent/triggers/{id}` | 删除规则 | 同上 |
+
+- 新建请求 `CreateTriggerRequest`：`event_type` 经 `field_validator` 对照 `VALID_EVENT_TYPES` 校验（非法值 422）；`prompt_template` 支持 `{branch}` / `{sha}` 等占位；`target_room_id=None` 表示不回帖；`min_interval_seconds` 下限 0；`enabled` 默认 `True`。`create_trigger()` 末尾调 `ensure_bot_repo_member()`，让 bot 入驻目标仓库。
+- 更新请求 `UpdateTriggerRequest` 走 `model_dump(exclude_unset=True)` 部分更新，仅可改 `enabled` / `prompt_template` / `target_room_id` / `min_interval_seconds`；事件类型与仓库归属不可改；`target_room_id` 显式传 `null` 表示清空。
+- 规则不存在或跨仓访问返回 `NotFoundException(error_code="trigger_not_found")`，避免越仓读写。
+- 响应统一走 Pydantic `response_model`（`TriggerResponse` / `TriggerListResponse`）而非裸 dict：OpenAPI 才有具体 schema，`pnpm api:generate` 生成的类型不会退化成 `unknown`。
+- 契约测试见 `backend/tests/test_agent_trigger_api.py`（CRUD 全流程、非法事件 422、无认证 401、跨仓 404）。
+
 ---
 
 ## 11. 聊天桥（@bot）
