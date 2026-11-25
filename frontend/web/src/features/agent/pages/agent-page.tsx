@@ -9,7 +9,6 @@ import {
   PenLine,
   Plus,
   Search,
-  Send,
   ShieldAlert,
   Square,
   Terminal,
@@ -21,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 
+import { MarkdownComposer } from "@/components/editor/markdown-composer";
 import {
   FactList,
   Lamp,
@@ -627,12 +627,18 @@ export function AgentPage() {
             stopping={stop.isPending}
           />
 
-          <Composer
+          <MarkdownComposer
             value={draft}
             onChange={setDraft}
             onSubmit={submit}
-            sending={send.isPending}
+            placeholder={t("agent.composerPlaceholder")}
+            sendLabel={send.isPending ? t("agent.sending") : t("agent.send")}
+            disabled={send.isPending}
             hint={selected ? t("agent.composerHint") : t("agent.repoAccessHint")}
+            repoId={repo?.id}
+            repoPath={repo?.path}
+            enterToSend
+            className="border-edge-2 bg-ink-850/40 border-t px-[18px] py-3"
           />
         </section>
         </div>
@@ -953,60 +959,6 @@ function ApprovalCard({
         <span className="text-faint ml-auto text-2xs">{t("agent.noWriteWithoutDecision")}</span>
       </div>
     </div>
-  );
-}
-
-/** 常驻输入框：Enter 发送、Shift+Enter 换行；发送中禁用避免重复投递。 */
-function Composer({
-  value,
-  onChange,
-  onSubmit,
-  sending,
-  hint,
-}: {
-  value: string;
-  onChange: (next: string) => void;
-  onSubmit: () => void;
-  sending: boolean;
-  hint: string;
-}) {
-  const { t } = useTranslation();
-  const empty = !value.trim();
-
-  return (
-    <form
-      className="border-edge-2 bg-ink-850/40 flex flex-none flex-col gap-2 border-t px-[18px] py-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSubmit();
-      }}
-    >
-      <div className="border-edge-2 bg-ink-900 flex items-end gap-2 rounded-[10px] border px-2.5 py-2 transition-colors focus-within:border-amber/45">
-        <textarea
-          rows={2}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              onSubmit();
-            }
-          }}
-          placeholder={t("agent.composerPlaceholder")}
-          aria-label={t("agent.composerPlaceholder")}
-          className="text-bone placeholder:text-muted-2 max-h-[200px] min-h-[38px] w-full resize-none bg-transparent text-sm leading-relaxed focus-visible:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={empty || sending}
-          className="bg-amber border-amber hover:bg-amber-2 hover:border-amber-2 inline-flex h-[27px] flex-none items-center gap-[5px] rounded-md border px-2.5 text-xs font-semibold text-ink-950 transition-colors disabled:opacity-50"
-        >
-          <Send className="size-[12px]" aria-hidden="true" />
-          {sending ? t("agent.sending") : t("agent.send")}
-        </button>
-      </div>
-      <span className="text-faint text-2xs">{hint}</span>
-    </form>
   );
 }
 

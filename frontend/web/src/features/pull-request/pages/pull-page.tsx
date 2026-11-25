@@ -8,8 +8,8 @@ import { toast } from "sonner";
 import { Check, Clock3, Eye, GitMerge, Link2, ShieldCheck, Users } from "lucide-react";
 
 import { DiffViewer } from "@/components/editor/diff-viewer";
+import { MarkdownComposer } from "@/components/editor/markdown-composer";
 import { SkeletonCodeLines, SkeletonText } from "@/components/kit/skeletons";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NewPullRequestButton } from "@/features/pull-request/components/new-pull-request";
 import { SocialDialog } from "@/features/code/components/social-dialog";
@@ -594,24 +594,18 @@ export function PullPage() {
           </ol>
 
           <div className="border-edge-1 mt-5 border-t pt-4">
-            <textarea
+            <MarkdownComposer
               value={comment}
-              onChange={(event) => setComment(event.target.value)}
-              rows={3}
+              onChange={setComment}
+              onSubmit={() => commentMutation.mutate()}
               placeholder={t("pullRequest.commentPlaceholder")}
-              aria-label={t("pullRequest.commentPlaceholder")}
-              className="border-edge-2 bg-ink-950/60 text-bone placeholder:text-muted-2 focus:border-amber/40 min-h-[76px] w-full resize-none rounded-md border px-2.5 py-2 text-xs focus-visible:outline-none transition-colors"
+              sendLabel={commentMutation.isPending ? t("pullRequest.publishing") : t("pullRequest.publishComment")}
+              disabled={commentMutation.isPending}
+              hint={t("pullRequest.commentHint")}
+              repoId={repo?.id}
+              repoPath={repo?.path}
+              textareaClassName="text-xs"
             />
-            <div className="mt-2 flex items-center justify-between gap-3">
-              <span className="text-faint text-2xs">{t("pullRequest.commentHint")}</span>
-              <Button
-                size="sm"
-                onClick={() => commentMutation.mutate()}
-                disabled={!comment.trim() || commentMutation.isPending}
-              >
-                {commentMutation.isPending ? t("pullRequest.publishing") : t("pullRequest.publishComment")}
-              </Button>
-            </div>
           </div>
         </div>
       )}

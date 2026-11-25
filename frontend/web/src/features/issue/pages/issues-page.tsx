@@ -480,6 +480,8 @@ export function IssuesPage() {
             if (activeNumber !== null) commentMutation.mutate({ issueNumber: activeNumber, content: text });
           }}
           onEdit={setEditTarget}
+          repoId={repo?.id}
+          repoPath={repo?.path}
         />
       </div>
       </Stage>

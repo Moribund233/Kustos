@@ -1,25 +1,18 @@
-import { AtSign, Bold, Check, Code2, Eye, FileText, Italic, ListOrdered, Maximize2, Minimize2, Paperclip, Pencil, Pin, Reply, RotateCcw, Search, Send, Settings, ShieldAlert, Smile, Terminal, Trash2, Users, X } from "lucide-react";
+import { AtSign, Check, FileText, Pencil, Pin, Reply, RotateCcw, Search, Settings, ShieldAlert, Smile, Terminal, Trash2, Users, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { currentLocale } from "@/lib/i18n";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 
+import { MarkdownComposer } from "@/components/editor/markdown-composer";
+import { EmojiPicker } from "@/components/editor/emoji-picker";
 import { Lamp, RailBlock, Stage, ToneAvatar, UserAvatar, type AvatarTone } from "@/components/kit/kit";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StartDmButton } from "@/features/chat/components/start-dm-dialog";
 import { RoomSettingsDialog } from "@/features/chat/components/room-settings-dialog";
-import { EmojiPicker } from "@/features/chat/components/emoji-picker";
-import { RepoLinkDialog } from "@/features/chat/components/repo-link-dialog";
-import {
-  numberLines,
-  repoFileMarkdown,
-  repoLinesMarkdown,
-  wrapSelection,
-  type ComposerEdit,
-} from "@/features/chat/lib/composer-markdown";
 import { mergeMessage } from "@/features/chat/lib/messages";
 import {
   findMentionContext,
@@ -1316,8 +1309,8 @@ function MessageRow({
 /**
  * 消息输入框。
  *
- * Enter 发送、Shift+Enter 换行；输入时上报「正在输入」，停止输入由实时通道
- * 自动补发结束帧。通道未连上时整体禁用——消息只有 WebSocket 一条通路。
+ * 收起/展开、Markdown 工具栏、预览、表情、附件与仓库链接都由共享输入框提供；
+ * 这里只保留聊天专属的 @ 成员面板、回复引用条与发送后的草稿清理。
  */
 function Composer({
   sendLabel,
@@ -1351,7 +1344,6 @@ function Composer({
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState("");
-  const [uploading, setUploading] = useState(false);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState("");
   /** 输入触发时记下 @token 的位置，选成员后整体替换而不是追加。 */
@@ -1361,12 +1353,6 @@ function Composer({
    * 工具栏按钮触发时才把焦点交给搜索框。
    */
   const [mentionSource, setMentionSource] = useState<"input" | "button" | null>(null);
-  const [emojiOpen, setEmojiOpen] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [preview, setPreview] = useState(false);
-  const [linkMode, setLinkMode] = useState<"line" | "file" | null>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // 搜索按用户名与昵称匹配；bot 已由调用方置顶，排序保持不变
   const mentionCandidates = useMemo(() => {
@@ -1380,44 +1366,12 @@ function Composer({
       : members;
   }, [members, mentionQuery]);
 
-  /** 回写正文与选区；所有格式化按钮共用，避免各自算一遍光标。 */
-  const applyEdit = (edit: ComposerEdit) => {
-    setDraft(edit.text);
-    window.setTimeout(() => {
-      const el = textareaRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(edit.selectionStart, edit.selectionEnd);
-    }, 0);
-  };
-
-  /** 当前选区（没有 textarea 时按正文末尾处理）。 */
-  const selection = () => {
-    const el = textareaRef.current;
-    return { start: el?.selectionStart ?? draft.length, end: el?.selectionEnd ?? draft.length };
-  };
-
-  /** 把 token 插到光标处（没有光标时追加到末尾），插入后保持焦点。 */
-  const insertText = (token: string) => {
-    const { start, end } = selection();
-    applyEdit({
-      text: `${draft.slice(0, start)}${token}${draft.slice(end)}`,
-      selectionStart: start + token.length,
-      selectionEnd: start + token.length,
-    });
-  };
-
-  /**
-   * 把 @用户名 插到光标处（没有光标时追加到末尾），并让面板失焦关闭。
-   *
-   * 输入触发时正文里已有一段 @token，这时整体替换它；
-   * 工具栏按钮打开面板时没有 token，退回普通插入。
-   */
+  /** 把 @用户名插到正文里：输入触发时替换已有的 @token，按钮触发时追加到末尾。 */
   const insertMention = (username: string) => {
     if (mentionContext) {
-      applyEdit(replaceMention(draft, mentionContext, username));
+      setDraft(replaceMention(draft, mentionContext, username).text);
     } else {
-      insertText(`@${username} `);
+      setDraft(`${draft}@${username} `);
     }
     setMentionOpen(false);
     setMentionQuery("");
@@ -1425,10 +1379,22 @@ function Composer({
     setMentionSource(null);
   };
 
-  /** 把表情插到光标处（复用统一的插入位置计算），插入后保持焦点。 */
-  const insertEmoji = (emoji: string) => {
-    insertText(emoji);
-    setEmojiOpen(false);
+  /** 正文变化：同步草稿、上报输入中，并按 @token 唤起成员面板。 */
+  const handleChange = (value: string, caret?: number) => {
+    setDraft(value);
+    onTyping();
+    const context = findMentionContext(value, caret ?? value.length);
+    if (context) {
+      setMentionContext(context);
+      setMentionQuery(context.query);
+      setMentionSource("input");
+      setMentionOpen(true);
+    } else if (mentionContext) {
+      setMentionContext(null);
+      setMentionQuery("");
+      setMentionSource(null);
+      setMentionOpen(false);
+    }
   };
 
   const submit = () => {
@@ -1440,141 +1406,46 @@ function Composer({
     }
   };
 
-  const pickFile = async (file: File) => {
-    if (!onAttach || uploading) return;
-    setUploading(true);
-    try {
-      const snippet = await onAttach(file);
-      if (snippet) setDraft((prev) => (prev ? `${prev}\n${snippet}` : snippet));
-    } finally {
-      setUploading(false);
-      // 允许重复选择同一个文件
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  };
-
-  // 展开态按内容增高（240–320px）；收起时清掉内联高度交回 rows=1
-  useLayoutEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    if (!expanded || preview) {
-      el.style.height = "";
-      return;
-    }
-    el.style.height = "auto";
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 240), 320)}px`;
-  }, [draft, expanded, preview]);
-
-  const openLinkDialog = (mode: "line" | "file") => {
-    if (!repoId) {
-      toast.info(t("chat.noRepoToast"));
-      return;
-    }
-    setLinkMode(mode);
-  };
-
-  const tools: {
-    icon: typeof AtSign;
-    label: string;
-    toast?: string;
-    onClick?: () => void;
-    active?: boolean;
-  }[] = [
-    {
-      icon: AtSign,
-      label: t("chat.mentionLabel"),
-      onClick: () => {
-        if (mentionOpen) {
-          setMentionOpen(false);
-          setMentionSource(null);
-          setMentionContext(null);
-        } else {
-          setMentionOpen(true);
-          setMentionSource("button");
-        }
-        setMentionQuery("");
-      },
-      active: mentionOpen,
-    },
-    {
-      icon: Smile,
-      label: t("chat.emojiLabel"),
-      onClick: () => {
-        setEmojiOpen((open) => !open);
-        setMentionOpen(false);
-        setMentionSource(null);
-        setMentionContext(null);
-      },
-      active: emojiOpen,
-    },
-  ];
-
-  /** 顶部格式栏只在展开态出现；预览时代替输入框渲染同一份 Markdown。 */
-  const markdownTools = [
-    {
-      icon: Bold,
-      label: t("chat.markdownBold"),
-      onClick: () => {
-        const { start, end } = selection();
-        applyEdit(wrapSelection(draft, start, end, "**", t("chat.markdownBoldPlaceholder")));
-      },
-    },
-    {
-      icon: Italic,
-      label: t("chat.markdownItalic"),
-      onClick: () => {
-        const { start, end } = selection();
-        applyEdit(wrapSelection(draft, start, end, "*", t("chat.markdownItalicPlaceholder")));
-      },
-    },
-    {
-      icon: Code2,
-      label: t("chat.markdownCodeLineLink"),
-      onClick: () => openLinkDialog("line"),
-    },
-    {
-      icon: FileText,
-      label: t("chat.markdownFileLink"),
-      onClick: () => openLinkDialog("file"),
-    },
-    {
-      icon: ListOrdered,
-      label: t("chat.markdownNumber"),
-      onClick: () => {
-        const { start, end } = selection();
-        applyEdit(numberLines(draft, start, end));
-      },
-    },
-    {
-      icon: Eye,
-      label: preview ? t("chat.markdownStopPreview") : t("chat.markdownPreview"),
-      onClick: () => setPreview((value) => !value),
-      active: preview,
-    },
-  ];
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-      className="border-edge-1 bg-ink-950/75 relative flex flex-none flex-col border-t px-4 pt-[9px] pb-3"
+    <MarkdownComposer
+      value={draft}
+      onChange={handleChange}
+      onSubmit={submit}
+      placeholder={connected ? placeholder : t("chat.connectingPlaceholder")}
+      sendLabel={sendLabel}
+      disabled={!connected}
+      hint={!connected ? t("chat.disconnected") : undefined}
+      mentions
+      repoId={repoId}
+      repoPath={repoPath}
+      onAttach={onAttach}
+      inputAriaLabel={t("chat.inputAria")}
+      className="border-edge-1 bg-ink-950/75 border-t px-4 pt-[9px] pb-3"
+      bottomTools={
+        <button
+          type="button"
+          aria-label={t("chat.mentionLabel")}
+          aria-expanded={mentionOpen}
+          onClick={() => {
+            if (mentionOpen) {
+              setMentionOpen(false);
+              setMentionSource(null);
+              setMentionContext(null);
+            } else {
+              setMentionOpen(true);
+              setMentionSource("button");
+            }
+            setMentionQuery("");
+          }}
+          className={cn(
+            "text-muted-2 hover:bg-bone/5 hover:text-bone grid size-[25px] place-items-center rounded-md transition-colors",
+            mentionOpen && "bg-bone/10 text-bone",
+          )}
+        >
+          <AtSign className="size-[13px]" aria-hidden="true" />
+        </button>
+      }
     >
-      <RepoLinkDialog
-        open={linkMode !== null}
-        onOpenChange={(open) => {
-          if (!open) setLinkMode(null);
-        }}
-        repoId={repoId}
-        withLine={linkMode === "line"}
-        onPick={(filePath, ranges) =>
-          insertText(
-            ranges?.length
-              ? repoLinesMarkdown(repoPath ?? "", filePath, ranges)
-              : repoFileMarkdown(repoPath ?? "", filePath),
-          )
-        }
-      />
       {/* 回复引用条：显示被回复者与原文片段，发送后随消息一起清空 */}
       {replyTo ? (
         <div className="border-edge-2 bg-ink-1000 text-muted-2 absolute bottom-[calc(100%-2px)] left-4 z-20 flex w-[min(340px,calc(100%-2rem))] items-start gap-2 rounded-t-[10px] border border-b-0 px-2.5 py-1.5 text-xs shadow-lg">
@@ -1653,166 +1524,7 @@ function Composer({
           </ul>
         </div>
       ) : null}
-      {/* 表情选择面板：聊天框插入用，与消息回应选择器共用数据源 */}
-      {emojiOpen ? (
-        <EmojiPicker
-          className="absolute bottom-[calc(100%-2px)] left-4 z-30"
-          onPick={insertEmoji}
-        />
-      ) : null}
-      <div className="border-edge-2 bg-ink-1000/55 overflow-hidden rounded-[10px] border transition-colors focus-within:border-amber/40">
-        {expanded ? (
-          <div className="border-edge-1 flex flex-wrap items-center gap-0.5 border-b px-1.5 py-1">
-            {markdownTools.map((tool) => (
-              <button
-                key={tool.label}
-                type="button"
-                aria-label={tool.label}
-                title={tool.label}
-                aria-pressed={tool.active}
-                disabled={preview && !tool.active}
-                onClick={tool.onClick}
-                className={cn(
-                  "text-muted-2 hover:bg-bone/5 hover:text-bone grid size-[25px] place-items-center rounded-md transition-colors disabled:opacity-40",
-                  tool.active && "bg-bone/10 text-bone",
-                )}
-              >
-                <tool.icon className="size-[13px]" aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {preview ? (
-          <div className="max-h-[320px] min-h-[240px] overflow-auto px-[11px] py-2.5">
-            <Markdown content={draft} mentions />
-          </div>
-        ) : (
-        <textarea
-          ref={textareaRef}
-          rows={1}
-          value={draft}
-          disabled={!connected}
-          aria-label={t("chat.inputAria")}
-          placeholder={connected ? placeholder : t("chat.connectingPlaceholder")}
-          onChange={(event) => {
-            const value = event.target.value;
-            setDraft(value);
-            onTyping();
-            // 手动输入 @ 直接唤起成员面板：光标处有 @token 就打开并同步查询词
-            const el = event.target;
-            const caret = el.selectionStart ?? value.length;
-            const context = findMentionContext(value, caret);
-            if (context) {
-              setMentionContext(context);
-              setMentionQuery(context.query);
-              setMentionSource("input");
-              setMentionOpen(true);
-            } else if (mentionContext) {
-              // @token 已经消失（删掉了 @ 或中间打了空格）：收起面板
-              setMentionContext(null);
-              setMentionQuery("");
-              setMentionSource(null);
-              setMentionOpen(false);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              if (mentionOpen) {
-                setMentionOpen(false);
-                return;
-              }
-              if (emojiOpen) {
-                setEmojiOpen(false);
-                return;
-              }
-            }
-            // 展开态是 Markdown 编辑模式：回车只换行，发送走按钮
-            if (event.key === "Enter" && !event.shiftKey && !expanded) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-          className={cn(
-            "text-bone placeholder:text-muted-2 w-full resize-none bg-transparent px-[11px] pt-2.5 pb-0.5 text-sm leading-[1.58] focus-visible:outline-none disabled:opacity-60",
-            expanded ? "max-h-[320px] min-h-[240px]" : "max-h-[140px] min-h-[42px]",
-          )}
-        />
-        )}
-        <div className="flex items-center gap-0.5 px-1.5 py-1">
-          <input
-            ref={fileRef}
-            type="file"
-            hidden
-            aria-hidden="true"
-            tabIndex={-1}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void pickFile(file);
-            }}
-          />
-          <button
-            type="button"
-            aria-label={t("chat.addAttachment")}
-            title={t("chat.addAttachment")}
-            disabled={!connected || uploading || !onAttach}
-            onClick={() => fileRef.current?.click()}
-            className="text-muted-2 hover:bg-bone/5 hover:text-bone grid size-[25px] place-items-center rounded-md transition-colors disabled:opacity-40"
-          >
-            {uploading ? <span className="text-2xs">…</span> : <Paperclip className="size-[13px]" aria-hidden="true" />}
-          </button>
-          {tools.map((tool) => (
-            <button
-              key={tool.label}
-              type="button"
-              aria-label={tool.label}
-              aria-expanded={tool.active}
-              onClick={() => (tool.onClick ? tool.onClick() : toast.info(tool.toast ?? ""))}
-              className={cn(
-                "text-muted-2 hover:bg-bone/5 hover:text-bone grid size-[25px] place-items-center rounded-md transition-colors",
-                tool.active && "bg-bone/10 text-bone",
-              )}
-            >
-              <tool.icon className="size-[13px]" aria-hidden="true" />
-            </button>
-          ))}
-          <button
-            type="button"
-            aria-label={expanded ? t("chat.collapseEditor") : t("chat.expandEditor")}
-            title={expanded ? t("chat.collapseEditor") : t("chat.expandEditor")}
-            aria-expanded={expanded}
-            onClick={() => {
-              setExpanded((value) => !value);
-              setPreview(false);
-            }}
-            className={cn(
-              "text-muted-2 hover:bg-bone/5 hover:text-bone grid size-[25px] place-items-center rounded-md transition-colors",
-              expanded && "bg-bone/10 text-bone",
-            )}
-          >
-            {expanded ? (
-              <Minimize2 className="size-[13px]" aria-hidden="true" />
-            ) : (
-              <Maximize2 className="size-[13px]" aria-hidden="true" />
-            )}
-          </button>
-          <span className="text-faint ml-auto mr-1.5 font-mono text-2xs">
-            {!connected
-              ? t("chat.disconnected")
-              : expanded
-                ? t("chat.sendHintExpanded")
-                : t("chat.sendHint")}
-          </span>
-          <button
-            type="submit"
-            disabled={!connected || !draft.trim()}
-            className="bg-amber border-amber hover:bg-amber-2 hover:border-amber-2 inline-flex h-[27px] items-center gap-[7px] whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold text-ink-950 transition-colors disabled:pointer-events-none disabled:opacity-60"
-          >
-            <Send className="size-[13px]" aria-hidden="true" />
-            {sendLabel}
-          </button>
-        </div>
-      </div>
-    </form>
+    </MarkdownComposer>
   );
 }
 

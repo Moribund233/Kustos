@@ -2,7 +2,7 @@ import { MoreHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { MarkdownEditor } from "@/components/editor/markdown-editor";
+import { MarkdownComposer } from "@/components/editor/markdown-composer";
 import { SkeletonText } from "@/components/kit/skeletons";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,6 +30,9 @@ interface IssueDetailProps {
   onComment?: (issue: Issue, text: string) => void;
   /** 打开编辑弹窗（标题/描述/优先级/指派/标签）。 */
   onEdit?: (issue: Issue) => void;
+  /** 当前仓库：评论框据此提供代码行/文件链接。 */
+  repoId?: string;
+  repoPath?: string;
 }
 
 /**
@@ -47,6 +50,8 @@ interface IssueDetailProps {
  *   onToggleStatus: 关闭/重新打开回调。
  *   onComment: 评论提交回调。
  *   onEdit: 打开编辑弹窗的回调。
+ *   repoId: 当前仓库 ID，提供后评论框支持插入仓库链接。
+ *   repoPath: 当前仓库路径，用于生成链接地址。
  */
 export function IssueDetail({
   issue,
@@ -57,6 +62,8 @@ export function IssueDetail({
   onToggleStatus,
   onComment,
   onEdit,
+  repoId,
+  repoPath,
 }: IssueDetailProps) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState("");
@@ -207,25 +214,20 @@ export function IssueDetail({
             )}
           </div>
 
-          {/* 评论编辑器：与正文同一套 Markdown 编辑器 */}
+          {/* 评论编辑器：与聊天展开态共用 Markdown 输入框 */}
           <div className="mt-[15px] grid grid-cols-[27px_minmax(0,1fr)] gap-[9px]">
             <ToneAvatar initials={mePerson?.initials ?? "?"} tone={mePerson?.tone ?? "slate"} size="sm" className="mt-0.5" />
-            <div className="border-edge-2 bg-ink-950/45 focus-within:border-amber/45 overflow-hidden rounded-md border transition-colors">
-              <MarkdownEditor
-                value={draft}
-                onChange={setDraft}
-                placeholder={t("issue.commentPlaceholder")}
-                className="text-bone px-2.5 py-2 text-xs"
-              />
-              <div className="border-edge-1 flex items-center gap-[7px] border-t px-2.5 py-1.5">
-                <span className="text-faint mr-auto text-2xs">
-                  {t("issue.markdownHint")} · {t("issue.notifyHint")}
-                </span>
-                <Button size="sm" className="h-[26px] px-2.5 text-xs" onClick={submitComment}>
-                  {t("issue.comment")}
-                </Button>
-              </div>
-            </div>
+            <MarkdownComposer
+              value={draft}
+              onChange={setDraft}
+              onSubmit={submitComment}
+              placeholder={t("issue.commentPlaceholder")}
+              sendLabel={t("issue.comment")}
+              hint={`${t("issue.markdownHint")} · ${t("issue.notifyHint")}`}
+              repoId={repoId}
+              repoPath={repoPath}
+              textareaClassName="text-xs"
+            />
           </div>
         </section>
       </div>

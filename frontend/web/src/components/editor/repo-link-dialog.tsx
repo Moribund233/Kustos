@@ -14,7 +14,7 @@ import { api } from "@/lib/api/client";
 import { useApiQuery } from "@/lib/api/hooks";
 import { cn } from "@/lib/utils";
 
-import { mergeLineRanges, type LineRange } from "../lib/composer-markdown";
+import { mergeLineRanges, type LineRange } from "@/lib/markdown/composer-edit";
 
 interface TreeEntry {
   path: string;
@@ -168,7 +168,9 @@ export function RepoLinkDialog({
   };
 
   const selectedLabel = mergeLineRanges(ranges)
-    .map((range) => (range.start === range.end ? `:${range.start}` : `:${range.start}-${range.end}`))
+    .map((range) =>
+      range.start === range.end ? `:${range.start}` : `:${range.start}-${range.end}`,
+    )
     .join(", ");
 
   const filePane = (
@@ -230,14 +232,12 @@ export function RepoLinkDialog({
             <p className="text-muted-2 text-xs">{t("chat.lineLinkUnavailable")}</p>
           ) : (
             <div
-              className="border-edge-1 bg-ink-950 min-h-0 flex-1 select-none overflow-auto rounded-md border py-1 font-mono text-2xs"
+              className="border-edge-1 bg-ink-950 text-2xs min-h-0 flex-1 overflow-auto rounded-md border py-1 font-mono select-none"
               onDragStart={(event) => event.preventDefault()}
             >
               {lines.map((content, index) => {
                 const line = index + 1;
-                const selected = ranges.some(
-                  (range) => line >= range.start && line <= range.end,
-                );
+                const selected = ranges.some((range) => line >= range.start && line <= range.end);
                 return (
                   <div
                     key={line}
@@ -246,10 +246,7 @@ export function RepoLinkDialog({
                       beginSelection(line, event.shiftKey);
                     }}
                     onMouseEnter={() => extendSelection(line)}
-                    className={cn(
-                      "flex cursor-pointer hover:bg-bone/5",
-                      selected && "bg-amber/10",
-                    )}
+                    className={cn("hover:bg-bone/5 flex cursor-pointer", selected && "bg-amber/10")}
                   >
                     <span className="text-faint w-10 shrink-0 pr-2 text-right">{line}</span>
                     <span className="text-bone-2 whitespace-pre">{content || " "}</span>
@@ -259,7 +256,7 @@ export function RepoLinkDialog({
             </div>
           )}
           {ranges.length > 0 ? (
-            <div className="text-muted-2 flex items-center gap-2 text-2xs">
+            <div className="text-muted-2 text-2xs flex items-center gap-2">
               <span>
                 {t("chat.lineLinkSelected")} {selectedLabel}
               </span>
@@ -286,8 +283,8 @@ export function RepoLinkDialog({
       <DialogContent
         className={
           withLine
-            ? "max-w-3xl w-[min(92vw,768px)] max-h-[85vh] overflow-hidden"
-            : "max-w-xl w-[min(92vw,576px)]"
+            ? "max-h-[85vh] w-[min(92vw,768px)] max-w-3xl overflow-hidden"
+            : "w-[min(92vw,576px)] max-w-xl"
         }
       >
         <DialogHeader>

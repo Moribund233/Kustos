@@ -8,7 +8,7 @@ import {
   repoLinesMarkdown,
   wrapSelection,
   type LineRange,
-} from "@/features/chat/lib/composer-markdown";
+} from "./composer-edit";
 
 describe("wrapSelection", () => {
   it("用标记包裹选区并把光标留在选区之后", () => {

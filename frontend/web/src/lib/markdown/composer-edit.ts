@@ -27,7 +27,9 @@ export function numberLines(text: string, start: number, end: number): ComposerE
   const lineEnd =
     end > lineStart && text.charAt(end - 1) === "\n"
       ? end - 1
-      : (text.indexOf("\n", end) === -1 ? text.length : text.indexOf("\n", end));
+      : text.indexOf("\n", end) === -1
+        ? text.length
+        : text.indexOf("\n", end);
   const numbered = text
     .slice(lineStart, lineEnd)
     .split("\n")
@@ -58,11 +60,7 @@ export function repoFileMarkdown(repoPath: string, filePath: string): string {
 }
 
 /** 单个连续行区间的链接；地址只跳到起始行，标签写明起止行。 */
-export function repoLineMarkdown(
-  repoPath: string,
-  filePath: string,
-  range: LineRange,
-): string {
+export function repoLineMarkdown(repoPath: string, filePath: string, range: LineRange): string {
   const label =
     range.start === range.end
       ? `${filePath}:${range.start}`
@@ -71,11 +69,7 @@ export function repoLineMarkdown(
 }
 
 /** 多个区间各出一条链接，逐行排列，避免把一堆链接挤成一行。 */
-export function repoLinesMarkdown(
-  repoPath: string,
-  filePath: string,
-  ranges: LineRange[],
-): string {
+export function repoLinesMarkdown(repoPath: string, filePath: string, ranges: LineRange[]): string {
   return ranges.map((range) => repoLineMarkdown(repoPath, filePath, range)).join("\n");
 }
 

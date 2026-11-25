@@ -1,4 +1,4 @@
-import type { ComposerEdit } from "./composer-markdown";
+import type { ComposerEdit } from "@/lib/markdown/composer-edit";
 
 /** 光标处的一次 @ 提及：@token 在正文中的范围与已输入的查询词。 */
 export interface MentionContext {
