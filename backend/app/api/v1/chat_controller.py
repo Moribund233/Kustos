@@ -125,6 +125,24 @@ async def delete_message(
     success = await ChatService.delete_message(db, msg_id, current_user.id)
     if not success:
         raise NotFoundException("Message not found", error_code="message_not_found")
+
+    # 广播删除事件，其余在线端据此就地移除/替换消息（撤回与删除共用此端点）。
+    # 广播失败不影响删除结果：消息已落库，其他端下次拉取时自然一致。
+    try:
+        from app.utils.ws_manager import ConnectionManager
+
+        await ConnectionManager().send_to_room(
+            room_id,
+            {
+                "type": "chat_message_deleted",
+                "room_id": room_id,
+                "message_id": msg_id,
+            },
+            exclude_user_id=current_user.id,
+        )
+    except Exception:  # noqa: BLE001 - 实时推送是尽力而为
+        pass
+
     return {"success": True}
 
 
