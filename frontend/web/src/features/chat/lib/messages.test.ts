@@ -52,4 +52,48 @@ describe("mergeMessage", () => {
     expect(merged.next_before).toBe("cursor-1");
     expect(merged.messages[0]?.id).toBe("b");
   });
+
+  it("删除占位帧沿用原消息时间戳，不打乱其排序位置", () => {
+    const old = page([
+      message("c", "2026-10-29T10:03:00Z"),
+      message("b", "2026-10-29T10:02:00Z"),
+      message("a", "2026-10-29T10:01:00Z"),
+    ]);
+    // 删除占位帧只带 id 与 "[deleted]"，没有 created_at
+    const placeholder: RoomMessageDto = {
+      ...message("b", ""),
+      sender_id: "",
+      sender_username: "",
+      message_type: "system",
+      content: "[deleted]",
+      created_at: null,
+    };
+    const merged = mergeMessage(old, placeholder);
+    // 仍按原时间排序：删除的 b 留在中间，不跳到最前
+    expect(merged.messages.map((item) => item.id)).toEqual(["c", "b", "a"]);
+    expect(merged.messages[1]?.created_at).toBe("2026-10-29T10:02:00Z");
+    expect(merged.messages[1]?.content).toBe("[deleted]");
+  });
+
+  it("删除占位帧沿用原发送者与编辑标记", () => {
+    const old = page([message("a", "2026-10-29T10:01:00Z")]);
+    const placeholder: RoomMessageDto = {
+      ...message("a", ""),
+      sender_id: "",
+      sender_username: "",
+      message_type: "system",
+      content: "[deleted]",
+      created_at: null,
+    };
+    const merged = mergeMessage(old, placeholder);
+    expect(merged.messages[0]?.sender_username).toBe("lin");
+    expect(merged.messages[0]?.sender_id).toBe("user-1");
+  });
+
+  it("确实没有时间戳的消息排到末尾，不冒充最新消息", () => {
+    const old = page([message("a", "2026-10-29T10:01:00Z"), message("b", "2026-10-29T10:00:00Z")]);
+    const orphan: RoomMessageDto = { ...message("x", ""), created_at: null };
+    const merged = mergeMessage(old, orphan);
+    expect(merged.messages.map((item) => item.id)).toEqual(["a", "b", "x"]);
+  });
 });
