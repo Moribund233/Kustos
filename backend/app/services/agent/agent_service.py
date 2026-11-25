@@ -174,6 +174,25 @@ class AgentService:
             ).scalar_one_or_none()
             if session is None:
                 raise NotFoundException(detail="Session not found", error_code="agent_session_not_found")
+        elif source_room_id is not None:
+            # 房间续接：同一成员在同一房间的多轮 @ 复用同一会话，
+            # 借 AgentSession.summary 把上一轮的结论带到下一轮。
+            # 只认本人作业，触发器作业归属 bot，自然不会串进成员会话。
+            session = (
+                await db.execute(
+                    select(AgentSession)
+                    .join(AgentJob, AgentJob.session_id == AgentSession.id)
+                    .where(
+                        AgentJob.user_id == user.id,
+                        AgentJob.source_room_id == source_room_id,
+                        AgentSession.user_id == user.id,
+                    )
+                    .order_by(AgentJob.created_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if session is None:
+                session = await self.create_session(db, user, repository_id, title=prompt[:80])
         else:
             session = await self.create_session(db, user, repository_id, title=prompt[:80])
 
@@ -320,7 +339,14 @@ class AgentService:
     ) -> List[AgentJob]:
         rows = await db.execute(
             select(AgentJob)
-            .where(AgentJob.user_id == user.id, AgentJob.repository_id == repository_id)
+            .where(
+                AgentJob.user_id == user.id,
+                AgentJob.repository_id == repository_id,
+                # 面板自由会话：房间作业（source_room_id 非空）与触发器作业
+                # （origin=trigger）都不属于这里，避免两类作业混进面板会话。
+                AgentJob.source_room_id.is_(None),
+                AgentJob.origin == "user",
+            )
             .order_by(AgentJob.created_at.desc())
             .limit(limit)
         )
