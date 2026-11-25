@@ -21,6 +21,11 @@ import {
   type ComposerEdit,
 } from "@/features/chat/lib/composer-markdown";
 import { mergeMessage } from "@/features/chat/lib/messages";
+import {
+  findMentionContext,
+  replaceMention,
+  type MentionContext,
+} from "@/features/chat/lib/composer-mention";
 import type {
   ChatMessage,
   ChatRoomGroup,
@@ -1292,6 +1297,13 @@ function Composer({
   const [uploading, setUploading] = useState(false);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState("");
+  /** 输入触发时记下 @token 的位置，选成员后整体替换而不是追加。 */
+  const [mentionContext, setMentionContext] = useState<MentionContext | null>(null);
+  /**
+   * 面板的打开方式：输入 @ 触发时焦点留在输入框，查询词跟着正文走；
+   * 工具栏按钮触发时才把焦点交给搜索框。
+   */
+  const [mentionSource, setMentionSource] = useState<"input" | "button" | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -1338,11 +1350,22 @@ function Composer({
     });
   };
 
-  /** 把 @用户名 插到光标处（没有光标时追加到末尾），并让面板失焦关闭。 */
+  /**
+   * 把 @用户名 插到光标处（没有光标时追加到末尾），并让面板失焦关闭。
+   *
+   * 输入触发时正文里已有一段 @token，这时整体替换它；
+   * 工具栏按钮打开面板时没有 token，退回普通插入。
+   */
   const insertMention = (username: string) => {
-    insertText(`@${username} `);
+    if (mentionContext) {
+      applyEdit(replaceMention(draft, mentionContext, username));
+    } else {
+      insertText(`@${username} `);
+    }
     setMentionOpen(false);
     setMentionQuery("");
+    setMentionContext(null);
+    setMentionSource(null);
   };
 
   /** 把表情插到光标处（复用统一的插入位置计算），插入后保持焦点。 */
@@ -1404,7 +1427,14 @@ function Composer({
       icon: AtSign,
       label: t("chat.mentionLabel"),
       onClick: () => {
-        setMentionOpen((open) => !open);
+        if (mentionOpen) {
+          setMentionOpen(false);
+          setMentionSource(null);
+          setMentionContext(null);
+        } else {
+          setMentionOpen(true);
+          setMentionSource("button");
+        }
         setMentionQuery("");
       },
       active: mentionOpen,
@@ -1415,6 +1445,8 @@ function Composer({
       onClick: () => {
         setEmojiOpen((open) => !open);
         setMentionOpen(false);
+        setMentionSource(null);
+        setMentionContext(null);
       },
       active: emojiOpen,
     },
@@ -1486,13 +1518,16 @@ function Composer({
           )
         }
       />
-      {/* 回复引用条：显示被回复者，发送后随消息一起清空 */}
+      {/* 回复引用条：显示被回复者与原文片段，发送后随消息一起清空 */}
       {replyTo ? (
-        <div className="border-edge-2 bg-ink-1000/60 text-muted-2 absolute bottom-[calc(100%-2px)] left-4 z-20 flex w-[min(340px,calc(100%-2rem))] items-center gap-2 rounded-t-[10px] border border-b-0 px-2.5 py-1.5 text-xs">
-          <Reply className="text-amber size-[13px] shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">
-            {t("chat.replyingTo", { author: replyTo.author })}
-          </span>
+        <div className="border-edge-2 bg-ink-1000 text-muted-2 absolute bottom-[calc(100%-2px)] left-4 z-20 flex w-[min(340px,calc(100%-2rem))] items-start gap-2 rounded-t-[10px] border border-b-0 px-2.5 py-1.5 text-xs shadow-lg">
+          <Reply className="text-amber mt-0.5 size-[13px] shrink-0" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <span className="block truncate">{t("chat.replyingTo", { author: replyTo.author })}</span>
+            {replyTo.body ? (
+              <span className="text-muted-2 mt-0.5 line-clamp-2 block break-words">{replyTo.body}</span>
+            ) : null}
+          </div>
           <button
             type="button"
             onClick={onCancelReply}
@@ -1507,14 +1542,22 @@ function Composer({
       {mentionOpen ? (
         <div className="border-edge-2 bg-ink-1000 absolute bottom-[calc(100%-2px)] left-4 z-30 w-[min(340px,calc(100%-2rem))] overflow-hidden rounded-t-[10px] border border-b-0 shadow-lg">
           <div className="border-edge-1 border-b px-2.5 py-2">
-            <input
-              autoFocus
-              value={mentionQuery}
-              onChange={(event) => setMentionQuery(event.target.value)}
-              aria-label={t("chat.mentionSearch")}
-              placeholder={t("chat.mentionSearch")}
-              className="text-bone placeholder:text-muted-2 w-full bg-transparent text-xs focus-visible:outline-none"
-            />
+            {mentionSource === "button" ? (
+              <input
+                autoFocus
+                value={mentionQuery}
+                onChange={(event) => {
+                  setMentionQuery(event.target.value);
+                  // 面板自己搜的时候不再改写正文里的 @token
+                  setMentionContext(null);
+                }}
+                aria-label={t("chat.mentionSearch")}
+                placeholder={t("chat.mentionSearch")}
+                className="text-bone placeholder:text-muted-2 w-full bg-transparent text-xs focus-visible:outline-none"
+              />
+            ) : (
+              <p className="text-muted-2 truncate text-xs">@{mentionQuery}</p>
+            )}
           </div>
           <ul className="max-h-[240px] overflow-auto py-1">
             {mentionCandidates.length === 0 ? (
@@ -1595,8 +1638,25 @@ function Composer({
           aria-label={t("chat.inputAria")}
           placeholder={connected ? placeholder : t("chat.connectingPlaceholder")}
           onChange={(event) => {
-            setDraft(event.target.value);
+            const value = event.target.value;
+            setDraft(value);
             onTyping();
+            // 手动输入 @ 直接唤起成员面板：光标处有 @token 就打开并同步查询词
+            const el = event.target;
+            const caret = el.selectionStart ?? value.length;
+            const context = findMentionContext(value, caret);
+            if (context) {
+              setMentionContext(context);
+              setMentionQuery(context.query);
+              setMentionSource("input");
+              setMentionOpen(true);
+            } else if (mentionContext) {
+              // @token 已经消失（删掉了 @ 或中间打了空格）：收起面板
+              setMentionContext(null);
+              setMentionQuery("");
+              setMentionSource(null);
+              setMentionOpen(false);
+            }
           }}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
