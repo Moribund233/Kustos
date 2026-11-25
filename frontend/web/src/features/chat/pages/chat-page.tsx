@@ -1,4 +1,4 @@
-import { AtSign, Check, FileText, Paperclip, Pin, Search, Send, Settings, ShieldAlert, Smile, Terminal, Users, X } from "lucide-react";
+import { AtSign, Check, FileText, Paperclip, Pencil, Pin, Reply, RotateCcw, Search, Send, Settings, ShieldAlert, Smile, Terminal, Trash2, Users, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +11,7 @@ import { Lamp, RailBlock, Stage, ToneAvatar, UserAvatar, type AvatarTone } from 
 import { Skeleton } from "@/components/ui/skeleton";
 import { StartDmButton } from "@/features/chat/components/start-dm-dialog";
 import { RoomSettingsDialog } from "@/features/chat/components/room-settings-dialog";
+import { EmojiPicker } from "@/features/chat/components/emoji-picker";
 import { mergeMessage } from "@/features/chat/lib/messages";
 import type {
   ChatMessage,
@@ -114,6 +115,39 @@ async function decideApproval(repoId: string, jobId: string, decision: "approve"
           params: { path: { repo_id: repoId, job_id: jobId } },
         });
   if (res.error) throw new Error(String((res.error as { detail?: unknown })?.detail ?? "request failed"));
+}
+
+/** 编辑消息（PATCH）；返回更新后的消息体供本地就地替换。 */
+async function editMessage(roomId: string, msgId: string, content: string): Promise<RoomMessageDto> {
+  const res = await api.PATCH("/api/v1/rooms/{room_id}/messages/{msg_id}", {
+    params: { path: { room_id: roomId, msg_id: msgId } },
+    body: { content },
+  });
+  if (res.error) throw new Error(String((res.error as { detail?: unknown })?.detail ?? "request failed"));
+  return res.data as RoomMessageDto;
+}
+
+/** 删除/撤回消息（DELETE，共用端点：本人撤回自己的消息即软删）。 */
+async function deleteMessage(roomId: string, msgId: string): Promise<void> {
+  const res = await api.DELETE("/api/v1/rooms/{room_id}/messages/{msg_id}", {
+    params: { path: { room_id: roomId, msg_id: msgId } },
+  });
+  if (res.error) throw new Error(String((res.error as { detail?: unknown })?.detail ?? "request failed"));
+}
+
+/** 删除/撤回后的本地占位帧：与服务端软删后的 shape 对齐。 */
+function deletedPlaceholder(roomId: string, msgId: string): RoomMessageDto {
+  return {
+    id: msgId,
+    room_id: roomId,
+    sender_id: "",
+    sender_username: "",
+    message_type: "system",
+    content: "[deleted]",
+    reply_to: null,
+    edited_at: null,
+    created_at: null,
+  };
 }
 
 
@@ -254,6 +288,37 @@ export function ChatPage() {
   );
   const { mutate: markRoomRead } = markRead;
 
+  // 回复目标：仅影响输入框上方的引用条，发送后清空
+  const [replyTo, setReplyTo] = useState<{ id: string; author: string; body: string } | null>(null);
+
+  // 编辑消息：成功后本地替换（服务端也广播，自己这份由 ack 与 mutation 双保险）
+  const editMut = useApiMutation<RoomMessageDto, { roomId: string; msgId: string; content: string }>(
+    ({ roomId, msgId, content }) => editMessage(roomId, msgId, content),
+    {
+      onSuccess: (updated) => {
+        queryClient.setQueryData<MessagesPage>(["messages", updated.room_id, ""], (old) =>
+          old ? mergeMessage(old, updated) : old,
+        );
+        toast.success(t("chat.editedToast"));
+      },
+      onError: (error) => toast.error(error.message || t("chat.requestFailed")),
+    },
+  );
+
+  // 删除/撤回：服务端软删并广播，本地立即替换为占位帧
+  const deleteMut = useApiMutation<void, { roomId: string; msgId: string; revoke: boolean }>(
+    ({ roomId, msgId }) => deleteMessage(roomId, msgId),
+    {
+      onSuccess: (_data, vars) => {
+        queryClient.setQueryData<MessagesPage>(["messages", vars.roomId, ""], (old) =>
+          old ? mergeMessage(old, deletedPlaceholder(vars.roomId, vars.msgId)) : old,
+        );
+        toast.success(vars.revoke ? t("chat.revokedToast") : t("chat.deletedToast"));
+      },
+      onError: (error) => toast.error(error.message || t("chat.requestFailed")),
+    },
+  );
+
   // 本房间待审批作业：仅仓库频道（非私聊）且有当前仓库时拉取，供右缘「待审批」面板渲染
   const pendingApprovalKey = ["agent-pending-approvals", currentRepo?.id ?? "", roomId ?? ""];
   const { data: pendingApprovals, isLoading: pendingApprovalsLoading } = useApiQuery<PendingApprovalDto[]>({
@@ -290,6 +355,24 @@ export function ChatPage() {
         if (event.type === "chat_message") markRoomRead(incoming.room_id);
         return;
       }
+      // 编辑/删除帧：就地替换单条消息，不改动分页其余部分
+      if (event.type === "chat_message_updated") {
+        const incoming = event.message as RoomMessageDto | undefined;
+        if (!incoming?.id || incoming.room_id !== roomId) return;
+        queryClient.setQueryData<MessagesPage>(["messages", incoming.room_id, ""], (old) =>
+          old ? mergeMessage(old, incoming) : old,
+        );
+        return;
+      }
+      if (event.type === "chat_message_deleted") {
+        const messageId = String(event.message_id ?? "");
+        const eventRoomId = String(event.room_id ?? "");
+        if (!messageId || eventRoomId !== roomId) return;
+        queryClient.setQueryData<MessagesPage>(["messages", eventRoomId, ""], (old) =>
+          old ? mergeMessage(old, deletedPlaceholder(eventRoomId, messageId)) : old,
+        );
+        return;
+      }
       if (event.type === "error") {
         toast.error(typeof event.error === "string" ? event.error : t("chat.channelErrorToast"));
       }
@@ -323,6 +406,8 @@ export function ChatPage() {
 
   const messages: ChatMessage[] = useMemo(() => {
     const ascending = [...(page?.messages ?? [])].reverse();
+    // 回复引用展示原作者名：按消息 ID 反查（历史分页里没加载到的就退化为 ID 前缀）
+    const authorById = new Map(ascending.map((item) => [item.id, item.sender_username]));
     return ascending.map((message) => ({
       id: message.id,
       author: message.sender_username,
@@ -335,6 +420,11 @@ export function ChatPage() {
       time: clockOf(message.created_at),
       body: message.content,
       reactions: message.reactions ?? [],
+      replyTo: message.reply_to
+        ? (authorById.get(message.reply_to) ?? message.reply_to.slice(0, 8))
+        : null,
+      editedAt: message.edited_at,
+      isDeleted: message.message_type === "system" && message.content === "[deleted]",
     }));
   }, [page, botUsernames, user]);
 
@@ -534,6 +624,8 @@ export function ChatPage() {
                     key={message.id}
                     message={message}
                     canReact={channel.status === "open"}
+                    canEdit={message.me}
+                    canDelete={message.me}
                     onReact={(emoji) =>
                       channel.sendReaction(
                         message.id,
@@ -541,6 +633,22 @@ export function ChatPage() {
                         !message.reactions?.some((item) => item.emoji === emoji && item.active),
                       )
                     }
+                    onReply={() =>
+                      setReplyTo({
+                        id: message.id,
+                        author: message.author,
+                        body: message.body,
+                      })
+                    }
+                    onEdit={(content) =>
+                      roomId && editMut.mutate({ roomId, msgId: message.id, content })
+                    }
+                    onDelete={() => {
+                      if (roomId) deleteMut.mutate({ roomId, msgId: message.id, revoke: false });
+                    }}
+                    onRevoke={() => {
+                      if (roomId) deleteMut.mutate({ roomId, msgId: message.id, revoke: true });
+                    }}
                   />
                 ))}
               </div>
@@ -555,8 +663,10 @@ export function ChatPage() {
                 placeholder={t("chat.placeholder")}
                 connected={channel.status === "open"}
                 members={sortedMembers}
-                onSend={(text) => {
-                  if (channel.sendMessage(text)) return true;
+                replyTo={replyTo}
+                onCancelReply={() => setReplyTo(null)}
+                onSend={(text, replyId) => {
+                  if (channel.sendMessage(text, replyId)) return true;
                   toast.error(t("chat.notConnectedToast"));
                   return false;
                 }}
@@ -941,18 +1051,47 @@ function MessageRow({
   message,
   onReact,
   canReact,
+  canEdit,
+  canDelete,
+  onReply,
+  onEdit,
+  onDelete,
+  onRevoke,
 }: {
   message: ChatMessage;
   /** 回应当前表情；同一 emoji 再点一次即取消。 */
   onReact?: (emoji: string) => void;
   canReact?: boolean;
+  /** 有编辑/删除权限（本人或房间管理员）。 */
+  canEdit?: boolean;
+  canDelete?: boolean;
+  onReply?: () => void;
+  onEdit?: (content: string) => void;
+  onDelete?: () => void;
+  onRevoke?: () => void;
 }) {
   const { t } = useTranslation();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editDraft, setEditDraft] = useState(message.body);
   const reactions = message.reactions ?? [];
 
+  const startEdit = () => {
+    setEditDraft(message.body);
+    setEditing(true);
+  };
+  const commitEdit = () => {
+    const next = editDraft.trim();
+    if (!next || next === message.body) {
+      setEditing(false);
+      return;
+    }
+    onEdit?.(next);
+    setEditing(false);
+  };
+
   return (
-    <article className="grid grid-cols-[29px_minmax(0,1fr)] gap-2.5 py-[9px]">
+    <article className="group grid grid-cols-[29px_minmax(0,1fr)] gap-2.5 py-[9px]">
       {!message.bot && message.avatarUrl ? (
         <UserAvatar
           user={{ avatar_url: message.avatarUrl, full_name: message.fullName, username: message.author }}
@@ -973,73 +1112,134 @@ function MessageRow({
             <span className="border-amber/30 bg-amber/10 text-amber-2 inline-flex h-[15px] items-center rounded-full border px-1.5 text-2xs">bot</span>
           ) : null}
           <time className="text-faint font-mono text-2xs">{message.time}</time>
+          {message.editedAt ? (
+            <span className="text-faint text-2xs">{t("chat.editedMarker")}</span>
+          ) : null}
         </div>
-        <ChatBody
-          content={message.body}
-          className={cn(
-            "mt-1 max-w-[min(68ch,600px)]",
-            message.bot &&
-              "border-y border-r border-l-2 border-amber/20 border-l-amber bg-[linear-gradient(90deg,rgba(242,174,91,0.07),rgba(17,28,34,0.55))] mt-1.5 rounded-r-md px-[11px] py-2 text-bone-2",
-            message.me && "border-edge-1 bg-ink-750/35 mt-1 rounded-md border px-[10px] py-2 text-bone-2",
-          )}
-        />
+
+        {/* 回复引用条：点引用的消息可回滚到原文位置（此处仅展示上下文） */}
+        {message.replyTo ? (
+          <div className="border-edge-2 text-muted-2 mt-1 flex items-center gap-1 border-l-2 pl-2 text-2xs">
+            <Reply className="size-[11px] shrink-0" aria-hidden="true" />
+            <span className="truncate">{t("chat.replyQuote", { author: message.replyTo })}</span>
+          </div>
+        ) : null}
+
+        {message.isDeleted ? (
+          <p className="text-muted-2 mt-1 text-xs italic">{t("chat.deletedMarker")}</p>
+        ) : editing ? (
+          <div className="mt-1">
+            <textarea
+              autoFocus
+              rows={2}
+              value={editDraft}
+              onChange={(event) => setEditDraft(event.target.value)}
+              aria-label={t("chat.editPlaceholder")}
+              placeholder={t("chat.editPlaceholder")}
+              className="text-bone placeholder:text-muted-2 border-edge-2 bg-ink-1000/60 focus-visible:border-amber/40 w-full resize-none rounded-md border px-2 py-1.5 text-sm focus-visible:outline-none"
+            />
+            <div className="mt-1 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={commitEdit}
+                className="bg-amber text-ink-950 rounded px-2 py-0.5 text-2xs font-semibold"
+              >
+                {t("chat.saveEdit")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditing(false)}
+                className="text-muted-2 hover:text-bone px-2 py-0.5 text-2xs"
+              >
+                {t("chat.cancelEdit")}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <ChatBody
+            content={message.body}
+            className={cn(
+              "mt-1 max-w-[min(68ch,600px)]",
+              message.bot &&
+                "border-y border-r border-l-2 border-amber/20 border-l-amber bg-[linear-gradient(90deg,rgba(242,174,91,0.07),rgba(17,28,34,0.55))] mt-1.5 rounded-r-md px-[11px] py-2 text-bone-2",
+              message.me && "border-edge-1 bg-ink-750/35 mt-1 rounded-md border px-[10px] py-2 text-bone-2",
+            )}
+          />
+        )}
 
         {/* 表情回应：已有聚合在前，选择器按需展开 */}
-        <div className="mt-1 flex flex-wrap items-center gap-1">
-          {reactions.map((reaction) => (
-            <button
-              key={reaction.emoji}
-              type="button"
-              onClick={() => onReact?.(reaction.emoji)}
-              aria-pressed={reaction.active}
-              aria-label={t("chat.reactionAria", { emoji: reaction.emoji, count: reaction.count })}
-              className={cn(
-                "inline-flex h-[19px] items-center gap-1 rounded-full border px-1.5 font-mono text-2xs transition-colors",
-                reaction.active
-                  ? "border-amber/40 bg-amber/10 text-amber-2"
-                  : "border-edge-2 text-muted-2 hover:border-edge-3 hover:text-bone-2",
-              )}
-            >
-              <span aria-hidden="true">{reaction.emoji}</span>
-              <span>{reaction.count}</span>
-            </button>
-          ))}
+        {!message.isDeleted ? (
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            {reactions.map((reaction) => (
+              <button
+                key={reaction.emoji}
+                type="button"
+                onClick={() => onReact?.(reaction.emoji)}
+                aria-pressed={reaction.active}
+                aria-label={t("chat.reactionAria", { emoji: reaction.emoji, count: reaction.count })}
+                className={cn(
+                  "inline-flex h-[19px] items-center gap-1 rounded-full border px-1.5 font-mono text-2xs transition-colors",
+                  reaction.active
+                    ? "border-amber/40 bg-amber/10 text-amber-2"
+                    : "border-edge-2 text-muted-2 hover:border-edge-3 hover:text-bone-2",
+                )}
+              >
+                <span aria-hidden="true">{reaction.emoji}</span>
+                <span>{reaction.count}</span>
+              </button>
+            ))}
 
-          {pickerOpen
-            ? QUICK_EMOJIS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => {
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPickerOpen((open) => !open)}
+                disabled={!canReact}
+                aria-label={t("chat.addReactionAria")}
+                aria-expanded={pickerOpen}
+                className="border-edge-2 text-faint hover:border-edge-3 hover:text-bone-2 inline-flex h-[19px] items-center rounded-full border px-1.5 text-2xs transition-colors disabled:opacity-40"
+              >
+                <Smile className="size-[11px]" aria-hidden="true" />
+              </button>
+              {pickerOpen ? (
+                <EmojiPicker
+                  className="absolute bottom-[calc(100%+4px)] left-0 z-30"
+                  onPick={(emoji) => {
                     onReact?.(emoji);
                     setPickerOpen(false);
                   }}
-                  aria-label={t("chat.reactAria", { emoji })}
-                  className="border-edge-2 hover:border-amber/40 hover:bg-amber/10 inline-flex size-[19px] items-center justify-center rounded-full border text-2xs transition-colors"
-                >
-                  {emoji}
-                </button>
-              ))
-            : null}
+                />
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
-          <button
-            type="button"
-            onClick={() => setPickerOpen((open) => !open)}
-            disabled={!canReact}
-            aria-label={t("chat.addReactionAria")}
-            aria-expanded={pickerOpen}
-            className="border-edge-2 text-faint hover:border-edge-3 hover:text-bone-2 inline-flex h-[19px] items-center rounded-full border px-1.5 text-2xs transition-colors disabled:opacity-40"
-          >
-            <Smile className="size-[11px]" aria-hidden="true" />
-          </button>
+        {/* 悬停操作条：回复 / 编辑（本人）/ 删除 / 撤回（本人） */}
+        <div className="text-muted-2 mt-0.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          {onReply ? (
+            <button type="button" onClick={onReply} aria-label={t("chat.replyAria")} title={t("chat.replyAria")} className="hover:text-bone p-0.5">
+              <Reply className="size-[12px]" aria-hidden="true" />
+            </button>
+          ) : null}
+          {canEdit && !message.isDeleted ? (
+            <button type="button" onClick={startEdit} aria-label={t("chat.editAria")} title={t("chat.editAria")} className="hover:text-bone p-0.5">
+              <Pencil className="size-[12px]" aria-hidden="true" />
+            </button>
+          ) : null}
+          {canDelete && !message.isDeleted ? (
+            <button type="button" onClick={onDelete} aria-label={t("chat.deleteAria")} title={t("chat.deleteAria")} className="hover:text-bone p-0.5">
+              <Trash2 className="size-[12px]" aria-hidden="true" />
+            </button>
+          ) : null}
+          {message.me && !message.isDeleted && onRevoke ? (
+            <button type="button" onClick={onRevoke} aria-label={t("chat.revokeAria")} title={t("chat.revokeAria")} className="hover:text-bone p-0.5">
+              <RotateCcw className="size-[12px]" aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
       </div>
     </article>
   );
 }
-
-/** 快速回应的固定表情集；服务端只校验非空与长度。 */
-const QUICK_EMOJIS = ["👍", "❤️", "🎉", "👀", "😄"];
 
 /**
  * 消息输入框。
@@ -1052,6 +1252,8 @@ function Composer({
   placeholder,
   connected,
   members,
+  replyTo,
+  onCancelReply,
   onSend,
   onTyping,
   onAttach,
@@ -1061,8 +1263,11 @@ function Composer({
   connected: boolean;
   /** 当前房间成员，供 @ 面板选择；已按 bot 置顶排序。 */
   members: RoomMemberDto[];
+  /** 正在回复的目标；非空时显示引用条并随消息一起发出。 */
+  replyTo?: { id: string; author: string; body: string } | null;
+  onCancelReply?: () => void;
   /** 返回 true 表示已交给通道，输入框据此清空。 */
-  onSend: (text: string) => boolean;
+  onSend: (text: string, replyTo?: string | null) => boolean;
   onTyping: () => void;
   /** 上传附件并返回要插入输入框的 Markdown 片段；失败返回 null。 */
   onAttach?: (file: File) => Promise<string | null>;
@@ -1072,6 +1277,7 @@ function Composer({
   const [uploading, setUploading] = useState(false);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState("");
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -1106,10 +1312,30 @@ function Composer({
     }, 0);
   };
 
+  /** 把表情插到光标处（复用 @ 插入的位置计算），插入后保持焦点。 */
+  const insertEmoji = (emoji: string) => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? draft.length;
+    const end = el?.selectionEnd ?? draft.length;
+    const next = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
+    setDraft(next);
+    setEmojiOpen(false);
+    window.setTimeout(() => {
+      const focusEl = textareaRef.current;
+      if (!focusEl) return;
+      focusEl.focus();
+      const caret = start + emoji.length;
+      focusEl.setSelectionRange(caret, caret);
+    }, 0);
+  };
+
   const submit = () => {
     const text = draft.trim();
     if (!text) return;
-    if (onSend(text)) setDraft("");
+    if (onSend(text, replyTo?.id ?? null)) {
+      setDraft("");
+      onCancelReply?.();
+    }
   };
 
   const pickFile = async (file: File) => {
@@ -1141,7 +1367,15 @@ function Composer({
       },
       active: mentionOpen,
     },
-    { icon: Smile, label: t("chat.emojiLabel"), toast: t("chat.emojiToast") },
+    {
+      icon: Smile,
+      label: t("chat.emojiLabel"),
+      onClick: () => {
+        setEmojiOpen((open) => !open);
+        setMentionOpen(false);
+      },
+      active: emojiOpen,
+    },
   ];
   return (
     <form
@@ -1151,6 +1385,23 @@ function Composer({
       }}
       className="border-edge-1 bg-ink-950/75 relative flex flex-none flex-col border-t px-4 pt-[9px] pb-3"
     >
+      {/* 回复引用条：显示被回复者，发送后随消息一起清空 */}
+      {replyTo ? (
+        <div className="border-edge-2 bg-ink-1000/60 text-muted-2 absolute bottom-[calc(100%-2px)] left-4 z-20 flex w-[min(340px,calc(100%-2rem))] items-center gap-2 rounded-t-[10px] border border-b-0 px-2.5 py-1.5 text-xs">
+          <Reply className="text-amber size-[13px] shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">
+            {t("chat.replyingTo", { author: replyTo.author })}
+          </span>
+          <button
+            type="button"
+            onClick={onCancelReply}
+            aria-label={t("chat.cancelReply")}
+            className="hover:text-bone shrink-0"
+          >
+            <X className="size-[13px]" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       {/* @ 选择面板：贴在输入框上方、左缘与输入框对齐，bot 默认置顶 */}
       {mentionOpen ? (
         <div className="border-edge-2 bg-ink-1000 absolute bottom-[calc(100%-2px)] left-4 z-30 w-[min(340px,calc(100%-2rem))] overflow-hidden rounded-t-[10px] border border-b-0 shadow-lg">
@@ -1201,6 +1452,13 @@ function Composer({
           </ul>
         </div>
       ) : null}
+      {/* 表情选择面板：聊天框插入用，与消息回应选择器共用数据源 */}
+      {emojiOpen ? (
+        <EmojiPicker
+          className="absolute bottom-[calc(100%-2px)] left-4 z-30"
+          onPick={insertEmoji}
+        />
+      ) : null}
       <div className="border-edge-2 bg-ink-1000/55 overflow-hidden rounded-[10px] border transition-colors focus-within:border-amber/40">
         <textarea
           ref={textareaRef}
@@ -1214,9 +1472,15 @@ function Composer({
             onTyping();
           }}
           onKeyDown={(event) => {
-            if (event.key === "Escape" && mentionOpen) {
-              setMentionOpen(false);
-              return;
+            if (event.key === "Escape") {
+              if (mentionOpen) {
+                setMentionOpen(false);
+                return;
+              }
+              if (emojiOpen) {
+                setEmojiOpen(false);
+                return;
+              }
             }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();

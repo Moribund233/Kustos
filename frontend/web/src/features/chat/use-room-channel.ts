@@ -30,8 +30,8 @@ export interface RoomChannel {
   status: RoomChannelStatus;
   online: PresenceUser[];
   typing: string[];
-  /** 发送消息；连接未就绪或内容为空时返回 false。 */
-  sendMessage: (content: string) => boolean;
+  /** 发送消息；可带被回复消息 ID。连接未就绪或内容为空时返回 false。 */
+  sendMessage: (content: string, replyTo?: string | null) => boolean;
   /** 给消息加/取消表情回应；连接未就绪时返回 false。 */
   sendReaction: (messageId: string, emoji: string, add: boolean) => boolean;
   /** 上报「正在输入」；静默一段时间后自动补发停止帧。 */
@@ -182,11 +182,13 @@ export function useRoomChannel(
   }, [roomId]);
 
   const sendMessage = useCallback(
-    (content: string): boolean => {
+    (content: string, replyTo?: string | null): boolean => {
       const client = clientRef.current;
       const text = content.trim();
       if (!client || client.readyState !== WebSocket.OPEN || !text) return false;
-      client.send({ type: "chat_message", room_id: roomId, content: text });
+      const frame: Record<string, unknown> = { type: "chat_message", room_id: roomId, content: text };
+      if (replyTo) frame.reply_to = replyTo;
+      client.send(frame);
       // 自己的消息同样要结束输入指示，否则对端会一直看到「正在输入」
       if (typingResetTimer.current !== null) {
         window.clearTimeout(typingResetTimer.current);
@@ -211,7 +213,8 @@ export function useRoomChannel(
     [roomId],
   );
 
-  const notifyTyping = useCallback(() => {    const client = clientRef.current;
+  const notifyTyping = useCallback(() => {
+    const client = clientRef.current;
     if (!client || client.readyState !== WebSocket.OPEN || !roomId) return;
     client.send({ type: "chat_typing", room_id: roomId, is_typing: true });
     if (typingResetTimer.current !== null) window.clearTimeout(typingResetTimer.current);

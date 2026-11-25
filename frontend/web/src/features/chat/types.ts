@@ -117,6 +117,12 @@ export interface ChatMessage {
   time: string;
   /** Markdown 原文；@kustos-agent 提及在 Markdown 渲染时着成胶囊。 */
   body: string;
+  /** 被回复消息的 ID（回复消息独有）。 */
+  replyTo?: string | null;
+  /** 编辑时间（编辑过的消息展示「已编辑」标记）。 */
+  editedAt?: string | null;
+  /** 已删除/已撤回：内容被替换为占位文本，只保留占位样式。 */
+  isDeleted?: boolean;
   /** 表情回应聚合；空表示还没有人回应。 */
   reactions?: { emoji: string; count: number; active: boolean }[];
 }
