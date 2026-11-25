@@ -215,6 +215,9 @@ class ChatService:
             "room_id": msg.room_id,
             "sender_id": msg.sender_id,
             "sender_username": sender.username if sender else "unknown",
+            # 头像/昵称元数据：前端据此展示真实头像，避免只回落到用户名首字母块
+            "sender_full_name": sender.full_name if sender else None,
+            "sender_avatar_url": sender.avatar_url if sender else None,
             "message_type": msg.message_type,
             "content": msg.content,
             "reply_to": msg.reply_to_id,
@@ -366,6 +369,9 @@ class ChatService:
                 "room_id": msg.room_id,
                 "sender_id": msg.sender_id,
                 "sender_username": msg.sender.username if msg.sender else "unknown",
+                # 与 _format_message 同口径：分页查询也下发头像元数据
+                "sender_full_name": msg.sender.full_name if msg.sender else None,
+                "sender_avatar_url": msg.sender.avatar_url if msg.sender else None,
                 "message_type": msg.message_type,
                 "content": msg.content,
                 "reply_to": msg.reply_to_id,
@@ -428,6 +434,9 @@ class ChatService:
                 "repository_id": repo_id,
                 "sender_id": msg.sender_id,
                 "sender_username": msg.sender.username if msg.sender else "unknown",
+                # 与分页消息同口径：跨房间检索也带头像元数据
+                "sender_full_name": msg.sender.full_name if msg.sender else None,
+                "sender_avatar_url": msg.sender.avatar_url if msg.sender else None,
                 "message_type": msg.message_type,
                 "content": msg.content,
                 "reply_to": msg.reply_to_id,

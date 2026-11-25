@@ -318,6 +318,9 @@ class RoomService:
                 "room_id": m.room_id,
                 "user_id": m.user_id,
                 "username": m.user.username,
+                # 前端据此展示真实头像与昵称（用户已上传头像时不再回落首字母块）
+                "full_name": m.user.full_name,
+                "avatar_url": m.user.avatar_url,
                 "role": m.role,
                 "joined_at": m.joined_at.isoformat() if m.joined_at else None,
                 "is_muted": m.is_muted,
