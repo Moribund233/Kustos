@@ -28,6 +28,9 @@ export interface RoomMessageDto {
   room_id: string;
   sender_id: string;
   sender_username: string;
+  /** 头像/昵称元数据：用户上传过头像时不再回落首字母块。 */
+  sender_full_name?: string | null;
+  sender_avatar_url?: string | null;
   message_type: string;
   content: string;
   reply_to: string | null;
@@ -56,6 +59,9 @@ export interface RoomMemberDto {
   room_id: string;
   user_id: string;
   username: string;
+  /** 昵称与头像地址：展示真实头像时用。 */
+  full_name?: string | null;
+  avatar_url?: string | null;
   role: string;
   joined_at: string | null;
   is_muted: boolean;
@@ -101,6 +107,9 @@ export interface ChatMessage {
   author: string;
   initials: string;
   tone: AvatarTone;
+  /** 真实头像地址（有则优先于首字母块）。 */
+  avatarUrl?: string | null;
+  fullName?: string | null;
   /** Agent 身份：机器人头像 + 琥珀消息体。 */
   bot?: boolean;
   /** 当前用户自己的消息。 */

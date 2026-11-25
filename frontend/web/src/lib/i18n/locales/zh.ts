@@ -600,6 +600,8 @@ export default {
     addReactionAria: "添加表情回应",
     mentionLabel: "提及某人",
     mentionToast: "在输入框里直接写 @kustos-agent 即可唤起 Agent。",
+    mentionSearch: "搜索房间成员…",
+    noMentionCandidates: "没有匹配的成员",
     emojiLabel: "添加表情",
     emojiToast: "表情回应在消息右侧的微笑按钮里。",
     inputAria: "消息输入",

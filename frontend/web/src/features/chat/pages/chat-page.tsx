@@ -7,7 +7,7 @@ import { currentLocale } from "@/lib/i18n";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 
-import { Lamp, RailBlock, Stage, ToneAvatar, type AvatarTone } from "@/components/kit/kit";
+import { Lamp, RailBlock, Stage, ToneAvatar, UserAvatar, type AvatarTone } from "@/components/kit/kit";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StartDmButton } from "@/features/chat/components/start-dm-dialog";
 import { RoomSettingsDialog } from "@/features/chat/components/room-settings-dialog";
@@ -328,6 +328,8 @@ export function ChatPage() {
       author: message.sender_username,
       initials: initialsOf(message.sender_username),
       tone: toneFor(message.sender_username),
+      avatarUrl: message.sender_avatar_url,
+      fullName: message.sender_full_name,
       bot: message.message_type !== "system" && botUsernames.has(message.sender_username),
       me: message.sender_id === user?.id,
       time: clockOf(message.created_at),
@@ -552,6 +554,7 @@ export function ChatPage() {
                 sendLabel={t("chat.send")}
                 placeholder={t("chat.placeholder")}
                 connected={channel.status === "open"}
+                members={sortedMembers}
                 onSend={(text) => {
                   if (channel.sendMessage(text)) return true;
                   toast.error(t("chat.notConnectedToast"));
@@ -950,7 +953,16 @@ function MessageRow({
 
   return (
     <article className="grid grid-cols-[29px_minmax(0,1fr)] gap-2.5 py-[9px]">
-      <ToneAvatar initials={message.initials} tone={message.tone} bot={message.bot} size="sm" className="mt-0.5" />
+      {!message.bot && message.avatarUrl ? (
+        <UserAvatar
+          user={{ avatar_url: message.avatarUrl, full_name: message.fullName, username: message.author }}
+          size="sm"
+          tone={message.tone}
+          className="mt-0.5"
+        />
+      ) : (
+        <ToneAvatar initials={message.initials} tone={message.tone} bot={message.bot} size="sm" className="mt-0.5" />
+      )}
       <div className="min-w-0 pt-px">
         <div className="flex flex-wrap items-center gap-[7px]">
           <strong className="text-bone-2 text-xs font-semibold">{message.author}</strong>
@@ -1039,6 +1051,7 @@ function Composer({
   sendLabel,
   placeholder,
   connected,
+  members,
   onSend,
   onTyping,
   onAttach,
@@ -1046,6 +1059,8 @@ function Composer({
   sendLabel: string;
   placeholder: string;
   connected: boolean;
+  /** 当前房间成员，供 @ 面板选择；已按 bot 置顶排序。 */
+  members: RoomMemberDto[];
   /** 返回 true 表示已交给通道，输入框据此清空。 */
   onSend: (text: string) => boolean;
   onTyping: () => void;
@@ -1055,7 +1070,41 @@ function Composer({
   const { t } = useTranslation();
   const [draft, setDraft] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // 搜索按用户名与昵称匹配；bot 已由调用方置顶，排序保持不变
+  const mentionCandidates = useMemo(() => {
+    const q = mentionQuery.trim().toLowerCase();
+    return q
+      ? members.filter(
+          (member) =>
+            member.username.toLowerCase().includes(q) ||
+            (member.full_name ?? "").toLowerCase().includes(q),
+        )
+      : members;
+  }, [members, mentionQuery]);
+
+  /** 把 @用户名 插到光标处（没有光标时追加到末尾），并让面板失焦关闭。 */
+  const insertMention = (username: string) => {
+    const token = `@${username} `;
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? draft.length;
+    const end = el?.selectionEnd ?? draft.length;
+    const next = `${draft.slice(0, start)}${token}${draft.slice(end)}`;
+    setDraft(next);
+    setMentionOpen(false);
+    setMentionQuery("");
+    window.setTimeout(() => {
+      const focusEl = textareaRef.current;
+      if (!focusEl) return;
+      focusEl.focus();
+      const caret = start + token.length;
+      focusEl.setSelectionRange(caret, caret);
+    }, 0);
+  };
 
   const submit = () => {
     const text = draft.trim();
@@ -1076,8 +1125,22 @@ function Composer({
     }
   };
 
-  const tools = [
-    { icon: AtSign, label: t("chat.mentionLabel"), toast: t("chat.mentionToast") },
+  const tools: {
+    icon: typeof AtSign;
+    label: string;
+    toast?: string;
+    onClick?: () => void;
+    active?: boolean;
+  }[] = [
+    {
+      icon: AtSign,
+      label: t("chat.mentionLabel"),
+      onClick: () => {
+        setMentionOpen((open) => !open);
+        setMentionQuery("");
+      },
+      active: mentionOpen,
+    },
     { icon: Smile, label: t("chat.emojiLabel"), toast: t("chat.emojiToast") },
   ];
   return (
@@ -1086,10 +1149,61 @@ function Composer({
         event.preventDefault();
         submit();
       }}
-      className="border-edge-1 bg-ink-950/75 flex flex-none flex-col border-t px-4 pt-[9px] pb-3"
+      className="border-edge-1 bg-ink-950/75 relative flex flex-none flex-col border-t px-4 pt-[9px] pb-3"
     >
+      {/* @ 选择面板：贴在输入框上方、左缘与输入框对齐，bot 默认置顶 */}
+      {mentionOpen ? (
+        <div className="border-edge-2 bg-ink-1000 absolute bottom-[calc(100%-2px)] left-4 z-30 w-[min(340px,calc(100%-2rem))] overflow-hidden rounded-t-[10px] border border-b-0 shadow-lg">
+          <div className="border-edge-1 border-b px-2.5 py-2">
+            <input
+              autoFocus
+              value={mentionQuery}
+              onChange={(event) => setMentionQuery(event.target.value)}
+              aria-label={t("chat.mentionSearch")}
+              placeholder={t("chat.mentionSearch")}
+              className="text-bone placeholder:text-muted-2 w-full bg-transparent text-xs focus-visible:outline-none"
+            />
+          </div>
+          <ul className="max-h-[240px] overflow-auto py-1">
+            {mentionCandidates.length === 0 ? (
+              <li className="text-muted-2 px-3 py-2 text-xs">{t("chat.noMentionCandidates")}</li>
+            ) : (
+              mentionCandidates.map((member) => (
+                <li key={member.id}>
+                  <button
+                    type="button"
+                    onClick={() => insertMention(member.username)}
+                    className="hover:bg-ink-800/60 flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors"
+                  >
+                    {member.is_bot ? (
+                      <ToneAvatar initials={initialsOf(member.username)} tone="amber" bot size="sm" />
+                    ) : member.avatar_url ? (
+                      <UserAvatar
+                        user={{ avatar_url: member.avatar_url, full_name: member.full_name, username: member.username }}
+                        size="sm"
+                        tone={toneFor(member.username)}
+                      />
+                    ) : (
+                      <ToneAvatar initials={initialsOf(member.username)} tone={toneFor(member.username)} size="sm" />
+                    )}
+                    <span className="text-bone-2 min-w-0 flex-1 truncate text-xs">
+                      {member.is_bot ? member.username : member.full_name || member.username}
+                    </span>
+                    {member.is_bot ? (
+                      <span className="border-amber/30 bg-amber/10 text-amber-2 inline-flex h-4 items-center rounded-full border px-1.5 text-2xs">
+                        bot
+                      </span>
+                    ) : null}
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
+        </div>
+      ) : null}
       <div className="border-edge-2 bg-ink-1000/55 overflow-hidden rounded-[10px] border transition-colors focus-within:border-amber/40">
         <textarea
+          ref={textareaRef}
           rows={1}
           value={draft}
           disabled={!connected}
@@ -1100,6 +1214,10 @@ function Composer({
             onTyping();
           }}
           onKeyDown={(event) => {
+            if (event.key === "Escape" && mentionOpen) {
+              setMentionOpen(false);
+              return;
+            }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               submit();
@@ -1134,8 +1252,12 @@ function Composer({
               key={tool.label}
               type="button"
               aria-label={tool.label}
-              onClick={() => toast.info(tool.toast)}
-              className="text-muted-2 hover:bg-bone/5 hover:text-bone grid size-[25px] place-items-center rounded-md transition-colors"
+              aria-expanded={tool.active}
+              onClick={() => (tool.onClick ? tool.onClick() : toast.info(tool.toast ?? ""))}
+              className={cn(
+                "text-muted-2 hover:bg-bone/5 hover:text-bone grid size-[25px] place-items-center rounded-md transition-colors",
+                tool.active && "bg-bone/10 text-bone",
+              )}
             >
               <tool.icon className="size-[13px]" aria-hidden="true" />
             </button>
@@ -1197,14 +1319,24 @@ function MembersPanel({
             const isOnline = onlineIds.has(member.user_id);
             return (
               <li key={member.id} className="flex items-center gap-[9px] py-1.5">
-                <ToneAvatar
-                  initials={initialsOf(member.username)}
-                  tone={toneFor(member.username)}
-                  bot={member.is_bot}
-                  size="sm"
-                />
+                {!member.is_bot && member.avatar_url ? (
+                  <UserAvatar
+                    user={{ avatar_url: member.avatar_url, full_name: member.full_name, username: member.username }}
+                    size="sm"
+                    tone={toneFor(member.username)}
+                  />
+                ) : (
+                  <ToneAvatar
+                    initials={initialsOf(member.username)}
+                    tone={toneFor(member.username)}
+                    bot={member.is_bot}
+                    size="sm"
+                  />
+                )}
                 <span className="min-w-0 flex-1">
-                  <strong className="text-bone-2 block text-xs font-medium leading-[1.35]">{member.username}</strong>
+                  <strong className="text-bone-2 block text-xs font-medium leading-[1.35]">
+                    {member.full_name || member.username}
+                  </strong>
                   <span className="text-muted-2 block text-2xs leading-[1.4]">
                     {member.user_id === currentUserId
                       ? t("chat.you")

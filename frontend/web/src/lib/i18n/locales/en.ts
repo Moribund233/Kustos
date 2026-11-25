@@ -579,6 +579,8 @@ export default {
     addReactionAria: "Add a reaction",
     mentionLabel: "Mention someone",
     mentionToast: "Type @kustos-agent in the composer to invoke the agent.",
+    mentionSearch: "Search room members…",
+    noMentionCandidates: "No matching members",
     emojiLabel: "Add emoji",
     emojiToast: "Reactions are under the smile button beside each message.",
     inputAria: "Message input",
