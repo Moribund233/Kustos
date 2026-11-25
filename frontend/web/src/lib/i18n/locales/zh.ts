@@ -622,6 +622,7 @@ export default {
     editedToast: "消息已编辑",
     deletedToast: "消息已删除",
     revokedToast: "消息已撤回",
+    revokedNotice: "{{actor}} 撤回了一条消息",
     replyingTo: "正在回复 {{author}}",
     cancelReply: "取消回复",
     inputAria: "消息输入",

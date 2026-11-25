@@ -22,6 +22,16 @@ export interface RoomDto {
   created_at: string | null;
 }
 
+/**
+ * 软删标记（服务端写在 ChatMessage.metadata_.deletion，随消息 DTO 下发）。
+ * kind=deleted 的整条隐藏；kind=revoked 的在聊天流居中提示由谁撤回。
+ */
+export interface MessageDeletionDto {
+  kind: "deleted" | "revoked";
+  actor_id: string;
+  actor_username: string;
+}
+
 /** 房间消息项（ChatService._format_message）。 */
 export interface RoomMessageDto {
   id: string;
@@ -38,6 +48,8 @@ export interface RoomMessageDto {
   created_at: string | null;
   /** 表情聚合：按 emoji 汇总人数，active 表示自己是否已回应。 */
   reactions?: { emoji: string; count: number; active: boolean }[];
+  /** 软删方式；旧数据无此字段时按 content=[deleted] 兜底为删除。 */
+  deletion?: MessageDeletionDto | null;
 }
 
 /** GET /api/v1/rooms/{room_id}/messages 的分页响应（ChatService.get_messages）。 */
@@ -121,8 +133,12 @@ export interface ChatMessage {
   replyTo?: string | null;
   /** 编辑时间（编辑过的消息展示「已编辑」标记）。 */
   editedAt?: string | null;
-  /** 已删除/已撤回：内容被替换为占位文本，只保留占位样式。 */
+  /** 已删除（整条隐藏）：内容被替换为占位文本，不再渲染。 */
   isDeleted?: boolean;
+  /** 已撤回：整条消息折叠为居中的「XX 撤回了一条消息」提示。 */
+  isRevoked?: boolean;
+  /** 撤回操作者用户名，供居中提示展示。 */
+  revokedBy?: string;
   /** 表情回应聚合；空表示还没有人回应。 */
   reactions?: { emoji: string; count: number; active: boolean }[];
 }

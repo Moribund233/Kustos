@@ -60,6 +60,8 @@ def test_delete_broadcasts_to_room(test_client, auth_headers, test_user, db):
     assert payload["type"] == "chat_message_deleted"
     assert str(payload["room_id"]) == room_id
     assert str(payload["message_id"]) == message_id
+    assert payload["revoke"] is False
+    assert payload["actor_username"] == test_user.username
 
 
 def test_delete_succeeds_even_if_broadcast_fails(test_client, auth_headers, test_user, db):
@@ -76,3 +78,25 @@ def test_delete_succeeds_even_if_broadcast_fails(test_client, auth_headers, test
 
     assert response.status_code == 200
     assert response.json() == {"success": True}
+
+
+def test_revoke_broadcast_carries_flag(test_client, auth_headers, test_user, db):
+    room_id = _create_room(test_client, auth_headers, "msg-revoke-broadcast-repo")
+    message_id = _seed_message(db, room_id, test_user.id)
+
+    manager = AsyncMock()
+    manager.send_to_room = AsyncMock(return_value=1)
+    with patch("app.utils.ws_manager.ConnectionManager", return_value=manager):
+        response = test_client.delete(
+            f"/api/v1/rooms/{room_id}/messages/{message_id}?revoke=true",
+            headers=auth_headers,
+        )
+
+    assert response.status_code == 200
+    payload = manager.send_to_room.call_args[0][1]
+    assert payload["revoke"] is True
+    # 撤回标记须落库：重载后仍能看到「XX 撤回了一条消息」
+    from app.models.chat_message import ChatMessage
+    msg = db.query(ChatMessage).filter(ChatMessage.id == uuid.UUID(message_id)).one()
+    assert msg.metadata_["deletion"]["kind"] == "revoked"
+    assert msg.metadata_["deletion"]["actor_id"] == str(test_user.id)

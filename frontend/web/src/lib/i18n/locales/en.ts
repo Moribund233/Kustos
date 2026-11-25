@@ -601,6 +601,7 @@ export default {
     editedToast: "Message edited",
     deletedToast: "Message deleted",
     revokedToast: "Message revoked",
+    revokedNotice: "{{actor}} revoked a message",
     replyingTo: "Replying to {{author}}",
     cancelReply: "Cancel reply",
     inputAria: "Message input",

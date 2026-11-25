@@ -119,14 +119,16 @@ async def edit_room_message(
 async def delete_message(
     room_id: uuid.UUID,
     msg_id: uuid.UUID,
+    revoke: bool = Query(False, description="是否为撤回（本人撤回，前端居中提示）"),
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
 ):
-    success = await ChatService.delete_message(db, msg_id, current_user.id)
+    success = await ChatService.delete_message(db, msg_id, current_user.id, revoke=revoke)
     if not success:
         raise NotFoundException("Message not found", error_code="message_not_found")
 
     # 广播删除事件，其余在线端据此就地移除/替换消息（撤回与删除共用此端点）。
+    # 带上软删方式，在线端才能区分「整条隐藏」与「居中提示撤回」。
     # 广播失败不影响删除结果：消息已落库，其他端下次拉取时自然一致。
     try:
         from app.utils.ws_manager import ConnectionManager
@@ -137,6 +139,8 @@ async def delete_message(
                 "type": "chat_message_deleted",
                 "room_id": room_id,
                 "message_id": msg_id,
+                "revoke": revoke,
+                "actor_username": current_user.username,
             },
             exclude_user_id=current_user.id,
         )

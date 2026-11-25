@@ -140,16 +140,25 @@ async function editMessage(roomId: string, msgId: string, content: string): Prom
   return res.data as RoomMessageDto;
 }
 
-/** 删除/撤回消息（DELETE，共用端点：本人撤回自己的消息即软删）。 */
-async function deleteMessage(roomId: string, msgId: string): Promise<void> {
+/** 删除/撤回消息（DELETE，共用端点：revoke=true 表示本人撤回）。 */
+async function deleteMessage(roomId: string, msgId: string, revoke: boolean): Promise<void> {
   const res = await api.DELETE("/api/v1/rooms/{room_id}/messages/{msg_id}", {
-    params: { path: { room_id: roomId, msg_id: msgId } },
+    params: { path: { room_id: roomId, msg_id: msgId }, query: { revoke } },
   });
   if (res.error) throw new Error(String((res.error as { detail?: unknown })?.detail ?? "request failed"));
 }
 
-/** 删除/撤回后的本地占位帧：与服务端软删后的 shape 对齐。 */
-function deletedPlaceholder(roomId: string, msgId: string): RoomMessageDto {
+/**
+ * 删除/撤回后的本地占位帧：与服务端软删后的 shape 对齐。
+ * 带上 deletion 标记，前端才能区分「整条隐藏」与「居中提示撤回」；
+ * actorUsername 由调用方传入（本人操作就是当前用户名）。
+ */
+function deletedPlaceholder(
+  roomId: string,
+  msgId: string,
+  revoke: boolean,
+  actorUsername: string,
+): RoomMessageDto {
   return {
     id: msgId,
     room_id: roomId,
@@ -160,6 +169,11 @@ function deletedPlaceholder(roomId: string, msgId: string): RoomMessageDto {
     reply_to: null,
     edited_at: null,
     created_at: null,
+    deletion: {
+      kind: revoke ? "revoked" : "deleted",
+      actor_id: "",
+      actor_username: actorUsername,
+    },
   };
 }
 
@@ -320,11 +334,13 @@ export function ChatPage() {
 
   // 删除/撤回：服务端软删并广播，本地立即替换为占位帧
   const deleteMut = useApiMutation<void, { roomId: string; msgId: string; revoke: boolean }>(
-    ({ roomId, msgId }) => deleteMessage(roomId, msgId),
+    ({ roomId, msgId, revoke }) => deleteMessage(roomId, msgId, revoke),
     {
       onSuccess: (_data, vars) => {
         queryClient.setQueryData<MessagesPage>(["messages", vars.roomId, ""], (old) =>
-          old ? mergeMessage(old, deletedPlaceholder(vars.roomId, vars.msgId)) : old,
+          old
+            ? mergeMessage(old, deletedPlaceholder(vars.roomId, vars.msgId, vars.revoke, user?.username ?? ""))
+            : old,
         );
         toast.success(vars.revoke ? t("chat.revokedToast") : t("chat.deletedToast"));
       },
@@ -381,8 +397,10 @@ export function ChatPage() {
         const messageId = String(event.message_id ?? "");
         const eventRoomId = String(event.room_id ?? "");
         if (!messageId || eventRoomId !== roomId) return;
+        const eventRevoke = event.revoke === true;
+        const eventActor = typeof event.actor_username === "string" ? event.actor_username : "";
         queryClient.setQueryData<MessagesPage>(["messages", eventRoomId, ""], (old) =>
-          old ? mergeMessage(old, deletedPlaceholder(eventRoomId, messageId)) : old,
+          old ? mergeMessage(old, deletedPlaceholder(eventRoomId, messageId, eventRevoke, eventActor)) : old,
         );
         return;
       }
@@ -437,7 +455,12 @@ export function ChatPage() {
         ? (authorById.get(message.reply_to) ?? message.reply_to.slice(0, 8))
         : null,
       editedAt: message.edited_at,
-      isDeleted: message.message_type === "system" && message.content === "[deleted]",
+      // 软删语义：有服务端 deletion 标记时以它为准；旧数据无标记时按 [deleted] 兜底为「删除」
+      isDeleted: message.deletion
+        ? message.deletion.kind === "deleted"
+        : message.message_type === "system" && message.content === "[deleted]",
+      isRevoked: message.deletion?.kind === "revoked",
+      revokedBy: message.deletion?.kind === "revoked" ? message.deletion.actor_username : undefined,
     }));
   }, [page, botUsernames, user]);
 
@@ -632,7 +655,18 @@ export function ChatPage() {
                     {search ? t("chat.noSearchResults", { q: search }) : t("chat.noMessagesYet")}
                   </p>
                 ) : null}
-                {messages.map((message) => (
+                {messages.map((message) =>
+                  // 删除的消息整条隐藏；撤回的消息渲染为居中提示
+                  message.isDeleted ? null : message.isRevoked ? (
+                    <div
+                      key={message.id}
+                      className="text-faint my-1 flex items-center justify-center gap-2 text-2xs"
+                    >
+                      <span className="bg-edge-1 h-px w-8" />
+                      <span>{t("chat.revokedNotice", { actor: message.revokedBy ?? "" })}</span>
+                      <span className="bg-edge-1 h-px w-8" />
+                    </div>
+                  ) : (
                   <MessageRow
                     key={message.id}
                     message={message}
@@ -663,7 +697,8 @@ export function ChatPage() {
                       if (roomId) deleteMut.mutate({ roomId, msgId: message.id, revoke: true });
                     }}
                   />
-                ))}
+                  ),
+                )}
               </div>
               {channel.typing.length > 0 ? (
                 <p className="text-muted-2 flex flex-none items-center gap-1.5 px-[18px] pb-1 text-xs">
@@ -1106,19 +1141,30 @@ function MessageRow({
   };
 
   return (
-    <article className="group grid grid-cols-[29px_minmax(0,1fr)] gap-2.5 py-[9px]">
+    <article
+      className={cn(
+        "group grid gap-2.5 py-[9px]",
+        message.me ? "grid-cols-[minmax(0,1fr)_29px]" : "grid-cols-[29px_minmax(0,1fr)]",
+      )}
+    >
       {!message.bot && message.avatarUrl ? (
         <UserAvatar
           user={{ avatar_url: message.avatarUrl, full_name: message.fullName, username: message.author }}
           size="sm"
           tone={message.tone}
-          className="mt-0.5"
+          className={cn("mt-0.5", message.me && "order-2")}
         />
       ) : (
-        <ToneAvatar initials={message.initials} tone={message.tone} bot={message.bot} size="sm" className="mt-0.5" />
+        <ToneAvatar
+          initials={message.initials}
+          tone={message.tone}
+          bot={message.bot}
+          size="sm"
+          className={cn("mt-0.5", message.me && "order-2")}
+        />
       )}
-      <div className="min-w-0 pt-px">
-        <div className="flex flex-wrap items-center gap-[7px]">
+      <div className={cn("min-w-0 pt-px", message.me && "order-1 text-right")}>
+        <div className={cn("flex flex-wrap items-center gap-[7px]", message.me && "justify-end")}>
           <strong className="text-bone-2 text-xs font-semibold">{message.author}</strong>
           {message.me ? (
             <span className="border-edge-2 text-muted-2 inline-flex h-[15px] items-center rounded-full border px-1.5 text-2xs">{t("chat.you")}</span>
@@ -1134,7 +1180,12 @@ function MessageRow({
 
         {/* 回复引用条：点引用的消息可回滚到原文位置（此处仅展示上下文） */}
         {message.replyTo ? (
-          <div className="border-edge-2 text-muted-2 mt-1 flex items-center gap-1 border-l-2 pl-2 text-2xs">
+          <div
+            className={cn(
+              "border-edge-2 text-muted-2 mt-1 flex items-center gap-1 text-2xs",
+              message.me ? "justify-end border-r-2 pr-2" : "border-l-2 pl-2",
+            )}
+          >
             <Reply className="size-[11px] shrink-0" aria-hidden="true" />
             <span className="truncate">{t("chat.replyQuote", { author: message.replyTo })}</span>
           </div>
@@ -1177,14 +1228,15 @@ function MessageRow({
               "mt-1 max-w-[min(68ch,600px)]",
               message.bot &&
                 "border-y border-r border-l-2 border-amber/20 border-l-amber bg-[linear-gradient(90deg,rgba(242,174,91,0.07),rgba(17,28,34,0.55))] mt-1.5 rounded-r-md px-[11px] py-2 text-bone-2",
-              message.me && "border-edge-1 bg-ink-750/35 mt-1 rounded-md border px-[10px] py-2 text-bone-2",
+              message.me &&
+                "border-edge-1 bg-ink-750/35 mt-1 ml-auto rounded-md border px-[10px] py-2 text-bone-2",
             )}
           />
         )}
 
         {/* 表情回应：已有聚合在前，选择器按需展开 */}
         {!message.isDeleted ? (
-          <div className="mt-1 flex flex-wrap items-center gap-1">
+          <div className={cn("mt-1 flex flex-wrap items-center gap-1", message.me && "justify-end")}>
             {reactions.map((reaction) => (
               <button
                 key={reaction.emoji}
@@ -1229,7 +1281,12 @@ function MessageRow({
         ) : null}
 
         {/* 悬停操作条：回复 / 编辑（本人）/ 删除 / 撤回（本人） */}
-        <div className="text-muted-2 mt-0.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+        <div
+          className={cn(
+            "text-muted-2 mt-0.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100",
+            message.me && "justify-end",
+          )}
+        >
           {onReply ? (
             <button type="button" onClick={onReply} aria-label={t("chat.replyAria")} title={t("chat.replyAria")} className="hover:text-bone p-0.5">
               <Reply className="size-[12px]" aria-hidden="true" />

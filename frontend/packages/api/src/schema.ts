@@ -15885,7 +15885,10 @@ export interface operations {
     };
     delete_message_api_v1_rooms__room_id__messages__msg_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 是否为撤回（本人撤回，前端居中提示） */
+                revoke?: boolean;
+            };
             header?: never;
             path: {
                 room_id: string;

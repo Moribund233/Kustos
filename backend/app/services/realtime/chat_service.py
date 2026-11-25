@@ -224,6 +224,7 @@ class ChatService:
             "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
             "created_at": msg.created_at.isoformat() if msg.created_at else None,
             "reactions": ChatService._format_reactions(msg, current_user),
+            "deletion": ChatService._format_deletion(msg),
         }
 
     @staticmethod
@@ -233,6 +234,26 @@ class ChatService:
         if not isinstance(reactions, dict):
             return {}
         return reactions
+
+    @staticmethod
+    def _deletion_meta(msg: ChatMessage) -> Dict[str, Any]:
+        """读取软删标记（deletion 与 reactions 同存于 metadata_，互不干扰）。"""
+        meta = msg.metadata_ or {}
+        deletion = meta.get("deletion")
+        return deletion if isinstance(deletion, dict) else {}
+
+    @staticmethod
+    def _format_deletion(msg: ChatMessage) -> Optional[Dict[str, Any]]:
+        """下发软删标记给前端：kind 区分删除/撤回，actor 为操作者。"""
+        deletion = ChatService._deletion_meta(msg)
+        kind = deletion.get("kind")
+        if kind not in ("deleted", "revoked"):
+            return None
+        return {
+            "kind": kind,
+            "actor_id": deletion.get("actor_id"),
+            "actor_username": deletion.get("actor_username"),
+        }
 
     @staticmethod
     def _format_reactions(msg: ChatMessage, current_user: Optional[uuid.UUID] = None) -> List[Dict[str, Any]]:
@@ -378,6 +399,7 @@ class ChatService:
                 "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
                 "created_at": msg.created_at.isoformat() if msg.created_at else None,
                 "reactions": ChatService._format_reactions(msg, user_id),
+                "deletion": ChatService._format_deletion(msg),
             })
 
         next_before = rows[-1].id if rows else None
@@ -442,6 +464,7 @@ class ChatService:
                 "reply_to": msg.reply_to_id,
                 "created_at": msg.created_at.isoformat() if msg.created_at else None,
                 "reactions": ChatService._format_reactions(msg, user_id),
+                "deletion": ChatService._format_deletion(msg),
             })
 
         return {"messages": messages}
@@ -492,7 +515,8 @@ class ChatService:
     async def delete_message(
         db: AsyncSession,
         message_id: uuid.UUID,
-        user_id: uuid.UUID
+        user_id: uuid.UUID,
+        revoke: bool = False
     ) -> bool:
         result = await db.execute(
             select(ChatMessage).filter(ChatMessage.id == message_id)
@@ -514,6 +538,18 @@ class ChatService:
             if not is_admin:
                 raise ValidationException("没有权限删除此消息", error_code="message_delete_forbidden")
 
+        # 记录软删方式（撤回/删除）与操作者，供前端区分展示：
+        # 删除的消息整条隐藏，撤回的消息居中显示「XX 撤回了一条消息」。
+        # 与 reactions 同存于 metadata_，无需迁移；actor 用户名取操作者。
+        actor_result = await db.execute(select(User).filter(User.id == user_id))
+        actor = actor_result.scalar_one_or_none()
+        meta = dict(msg.metadata_ or {})
+        meta["deletion"] = {
+            "kind": "revoked" if revoke else "deleted",
+            "actor_id": str(user_id),
+            "actor_username": actor.username if actor else "unknown",
+        }
+        msg.metadata_ = meta
         msg.content = "[deleted]"
         msg.message_type = "system"
         await db.flush()
