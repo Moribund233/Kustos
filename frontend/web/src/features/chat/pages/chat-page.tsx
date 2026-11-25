@@ -1,6 +1,6 @@
-import { AtSign, Check, FileText, Paperclip, Pencil, Pin, Reply, RotateCcw, Search, Send, Settings, ShieldAlert, Smile, Terminal, Trash2, Users, X } from "lucide-react";
+import { AtSign, Bold, Check, Code2, Eye, FileText, Italic, ListOrdered, Maximize2, Minimize2, Paperclip, Pencil, Pin, Reply, RotateCcw, Search, Send, Settings, ShieldAlert, Smile, Terminal, Trash2, Users, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { currentLocale } from "@/lib/i18n";
@@ -12,6 +12,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StartDmButton } from "@/features/chat/components/start-dm-dialog";
 import { RoomSettingsDialog } from "@/features/chat/components/room-settings-dialog";
 import { EmojiPicker } from "@/features/chat/components/emoji-picker";
+import { RepoLinkDialog } from "@/features/chat/components/repo-link-dialog";
+import {
+  numberLines,
+  repoFileMarkdown,
+  repoLinesMarkdown,
+  wrapSelection,
+  type ComposerEdit,
+} from "@/features/chat/lib/composer-markdown";
 import { mergeMessage } from "@/features/chat/lib/messages";
 import type {
   ChatMessage,
@@ -663,6 +671,8 @@ export function ChatPage() {
                 placeholder={t("chat.placeholder")}
                 connected={channel.status === "open"}
                 members={sortedMembers}
+                repoId={currentRepo?.id}
+                repoPath={currentRepo?.path}
                 replyTo={replyTo}
                 onCancelReply={() => setReplyTo(null)}
                 onSend={(text, replyId) => {
@@ -1257,10 +1267,15 @@ function Composer({
   onSend,
   onTyping,
   onAttach,
+  repoId,
+  repoPath,
 }: {
   sendLabel: string;
   placeholder: string;
   connected: boolean;
+  /** 当前仓库，供展开态的文件/代码行链接选择；私聊时为空。 */
+  repoId?: string;
+  repoPath?: string;
   /** 当前房间成员，供 @ 面板选择；已按 bot 置顶排序。 */
   members: RoomMemberDto[];
   /** 正在回复的目标；非空时显示引用条并随消息一起发出。 */
@@ -1278,6 +1293,9 @@ function Composer({
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [linkMode, setLinkMode] = useState<"line" | "file" | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -1293,40 +1311,44 @@ function Composer({
       : members;
   }, [members, mentionQuery]);
 
-  /** 把 @用户名 插到光标处（没有光标时追加到末尾），并让面板失焦关闭。 */
-  const insertMention = (username: string) => {
-    const token = `@${username} `;
-    const el = textareaRef.current;
-    const start = el?.selectionStart ?? draft.length;
-    const end = el?.selectionEnd ?? draft.length;
-    const next = `${draft.slice(0, start)}${token}${draft.slice(end)}`;
-    setDraft(next);
-    setMentionOpen(false);
-    setMentionQuery("");
+  /** 回写正文与选区；所有格式化按钮共用，避免各自算一遍光标。 */
+  const applyEdit = (edit: ComposerEdit) => {
+    setDraft(edit.text);
     window.setTimeout(() => {
-      const focusEl = textareaRef.current;
-      if (!focusEl) return;
-      focusEl.focus();
-      const caret = start + token.length;
-      focusEl.setSelectionRange(caret, caret);
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(edit.selectionStart, edit.selectionEnd);
     }, 0);
   };
 
-  /** 把表情插到光标处（复用 @ 插入的位置计算），插入后保持焦点。 */
-  const insertEmoji = (emoji: string) => {
+  /** 当前选区（没有 textarea 时按正文末尾处理）。 */
+  const selection = () => {
     const el = textareaRef.current;
-    const start = el?.selectionStart ?? draft.length;
-    const end = el?.selectionEnd ?? draft.length;
-    const next = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
-    setDraft(next);
+    return { start: el?.selectionStart ?? draft.length, end: el?.selectionEnd ?? draft.length };
+  };
+
+  /** 把 token 插到光标处（没有光标时追加到末尾），插入后保持焦点。 */
+  const insertText = (token: string) => {
+    const { start, end } = selection();
+    applyEdit({
+      text: `${draft.slice(0, start)}${token}${draft.slice(end)}`,
+      selectionStart: start + token.length,
+      selectionEnd: start + token.length,
+    });
+  };
+
+  /** 把 @用户名 插到光标处（没有光标时追加到末尾），并让面板失焦关闭。 */
+  const insertMention = (username: string) => {
+    insertText(`@${username} `);
+    setMentionOpen(false);
+    setMentionQuery("");
+  };
+
+  /** 把表情插到光标处（复用统一的插入位置计算），插入后保持焦点。 */
+  const insertEmoji = (emoji: string) => {
+    insertText(emoji);
     setEmojiOpen(false);
-    window.setTimeout(() => {
-      const focusEl = textareaRef.current;
-      if (!focusEl) return;
-      focusEl.focus();
-      const caret = start + emoji.length;
-      focusEl.setSelectionRange(caret, caret);
-    }, 0);
   };
 
   const submit = () => {
@@ -1349,6 +1371,26 @@ function Composer({
       // 允许重复选择同一个文件
       if (fileRef.current) fileRef.current.value = "";
     }
+  };
+
+  // 展开态按内容增高（240–320px）；收起时清掉内联高度交回 rows=1
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    if (!expanded || preview) {
+      el.style.height = "";
+      return;
+    }
+    el.style.height = "auto";
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 240), 320)}px`;
+  }, [draft, expanded, preview]);
+
+  const openLinkDialog = (mode: "line" | "file") => {
+    if (!repoId) {
+      toast.info(t("chat.noRepoToast"));
+      return;
+    }
+    setLinkMode(mode);
   };
 
   const tools: {
@@ -1377,6 +1419,50 @@ function Composer({
       active: emojiOpen,
     },
   ];
+
+  /** 顶部格式栏只在展开态出现；预览时代替输入框渲染同一份 Markdown。 */
+  const markdownTools = [
+    {
+      icon: Bold,
+      label: t("chat.markdownBold"),
+      onClick: () => {
+        const { start, end } = selection();
+        applyEdit(wrapSelection(draft, start, end, "**", t("chat.markdownBoldPlaceholder")));
+      },
+    },
+    {
+      icon: Italic,
+      label: t("chat.markdownItalic"),
+      onClick: () => {
+        const { start, end } = selection();
+        applyEdit(wrapSelection(draft, start, end, "*", t("chat.markdownItalicPlaceholder")));
+      },
+    },
+    {
+      icon: Code2,
+      label: t("chat.markdownCodeLineLink"),
+      onClick: () => openLinkDialog("line"),
+    },
+    {
+      icon: FileText,
+      label: t("chat.markdownFileLink"),
+      onClick: () => openLinkDialog("file"),
+    },
+    {
+      icon: ListOrdered,
+      label: t("chat.markdownNumber"),
+      onClick: () => {
+        const { start, end } = selection();
+        applyEdit(numberLines(draft, start, end));
+      },
+    },
+    {
+      icon: Eye,
+      label: preview ? t("chat.markdownStopPreview") : t("chat.markdownPreview"),
+      onClick: () => setPreview((value) => !value),
+      active: preview,
+    },
+  ];
   return (
     <form
       onSubmit={(event) => {
@@ -1385,6 +1471,21 @@ function Composer({
       }}
       className="border-edge-1 bg-ink-950/75 relative flex flex-none flex-col border-t px-4 pt-[9px] pb-3"
     >
+      <RepoLinkDialog
+        open={linkMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setLinkMode(null);
+        }}
+        repoId={repoId}
+        withLine={linkMode === "line"}
+        onPick={(filePath, ranges) =>
+          insertText(
+            ranges?.length
+              ? repoLinesMarkdown(repoPath ?? "", filePath, ranges)
+              : repoFileMarkdown(repoPath ?? "", filePath),
+          )
+        }
+      />
       {/* 回复引用条：显示被回复者，发送后随消息一起清空 */}
       {replyTo ? (
         <div className="border-edge-2 bg-ink-1000/60 text-muted-2 absolute bottom-[calc(100%-2px)] left-4 z-20 flex w-[min(340px,calc(100%-2rem))] items-center gap-2 rounded-t-[10px] border border-b-0 px-2.5 py-1.5 text-xs">
@@ -1460,6 +1561,32 @@ function Composer({
         />
       ) : null}
       <div className="border-edge-2 bg-ink-1000/55 overflow-hidden rounded-[10px] border transition-colors focus-within:border-amber/40">
+        {expanded ? (
+          <div className="border-edge-1 flex flex-wrap items-center gap-0.5 border-b px-1.5 py-1">
+            {markdownTools.map((tool) => (
+              <button
+                key={tool.label}
+                type="button"
+                aria-label={tool.label}
+                title={tool.label}
+                aria-pressed={tool.active}
+                disabled={preview && !tool.active}
+                onClick={tool.onClick}
+                className={cn(
+                  "text-muted-2 hover:bg-bone/5 hover:text-bone grid size-[25px] place-items-center rounded-md transition-colors disabled:opacity-40",
+                  tool.active && "bg-bone/10 text-bone",
+                )}
+              >
+                <tool.icon className="size-[13px]" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {preview ? (
+          <div className="max-h-[320px] min-h-[240px] overflow-auto px-[11px] py-2.5">
+            <Markdown content={draft} mentions />
+          </div>
+        ) : (
         <textarea
           ref={textareaRef}
           rows={1}
@@ -1482,13 +1609,18 @@ function Composer({
                 return;
               }
             }
-            if (event.key === "Enter" && !event.shiftKey) {
+            // 展开态是 Markdown 编辑模式：回车只换行，发送走按钮
+            if (event.key === "Enter" && !event.shiftKey && !expanded) {
               event.preventDefault();
               submit();
             }
           }}
-          className="text-bone placeholder:text-muted-2 max-h-[140px] min-h-[42px] w-full resize-none bg-transparent px-[11px] pt-2.5 pb-0.5 text-sm leading-[1.58] focus-visible:outline-none disabled:opacity-60"
+          className={cn(
+            "text-bone placeholder:text-muted-2 w-full resize-none bg-transparent px-[11px] pt-2.5 pb-0.5 text-sm leading-[1.58] focus-visible:outline-none disabled:opacity-60",
+            expanded ? "max-h-[320px] min-h-[240px]" : "max-h-[140px] min-h-[42px]",
+          )}
         />
+        )}
         <div className="flex items-center gap-0.5 px-1.5 py-1">
           <input
             ref={fileRef}
@@ -1526,8 +1658,32 @@ function Composer({
               <tool.icon className="size-[13px]" aria-hidden="true" />
             </button>
           ))}
+          <button
+            type="button"
+            aria-label={expanded ? t("chat.collapseEditor") : t("chat.expandEditor")}
+            title={expanded ? t("chat.collapseEditor") : t("chat.expandEditor")}
+            aria-expanded={expanded}
+            onClick={() => {
+              setExpanded((value) => !value);
+              setPreview(false);
+            }}
+            className={cn(
+              "text-muted-2 hover:bg-bone/5 hover:text-bone grid size-[25px] place-items-center rounded-md transition-colors",
+              expanded && "bg-bone/10 text-bone",
+            )}
+          >
+            {expanded ? (
+              <Minimize2 className="size-[13px]" aria-hidden="true" />
+            ) : (
+              <Maximize2 className="size-[13px]" aria-hidden="true" />
+            )}
+          </button>
           <span className="text-faint ml-auto mr-1.5 font-mono text-2xs">
-            {connected ? t("chat.sendHint") : t("chat.disconnected")}
+            {!connected
+              ? t("chat.disconnected")
+              : expanded
+                ? t("chat.sendHintExpanded")
+                : t("chat.sendHint")}
           </span>
           <button
             type="submit"
