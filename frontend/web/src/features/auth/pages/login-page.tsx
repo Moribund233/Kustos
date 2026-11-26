@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 
 /** 原型 .input 的 Tailwind 翻译（登录页专用尺寸，比 ui/Input 矮一截）。 */
-const INPUT_CLS =
+export const INPUT_CLS =
   "border-edge-2 bg-ink-950/55 text-bone h-[34px] w-full rounded-md border px-3 text-sm transition-colors focus-visible:outline-none placeholder:text-faint focus:border-amber/55 focus:shadow-[0_0_0_3px_rgba(242,174,91,0.08)]";
 
 /** 品牌侧的卖点（原型 login-features）：协议、协作、审批，各一条。 */
@@ -135,6 +135,7 @@ export function LoginPage() {
         password,
         full_name: fullName.trim() || undefined,
       });
+      toast.info(t("login.checkEmail"));
     } catch (err) {
       const code = (err as { code?: string | null }).code;
       setError(
@@ -305,13 +306,12 @@ export function LoginPage() {
                   {t("auth.password")}
                 </label>
                 {mode === "login" ? (
-                  <button
-                    type="button"
-                    onClick={() => toast.info(t("login.resetInfo"))}
+                  <Link
+                    to="/forgot-password"
                     className="text-muted hover:text-amber-2 rounded-sm text-xs transition-colors hover:underline decoration-amber/45 underline-offset-[3px]"
                   >
                     {t("login.forgotPassword")}
-                  </button>
+                  </Link>
                 ) : (
                   <span className="text-faint text-2xs">{t("login.passwordHint")}</span>
                 )}

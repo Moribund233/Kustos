@@ -6,9 +6,9 @@
 from typing import Optional
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, security
@@ -16,7 +16,7 @@ from app.api.prefixes import get_route_prefix
 from app.models.async_db import get_async_db
 from app.models.user import User
 from app.services.auth.user_service import login_user as service_login_user
-from app.services.auth import device_service, token_service
+from app.services.auth import device_service, email_token_service, token_service
 
 # 创建路由实例
 router = APIRouter(prefix=get_route_prefix("auth"), tags=["auth"])
@@ -81,6 +81,58 @@ class DeviceInfo(BaseModel):
 class DeviceListResponse(BaseModel):
     """登录设备列表，最近活跃在前"""
     sessions: list[DeviceInfo]
+
+
+class EmailRequest(BaseModel):
+    """按邮箱发起邮件流程的请求体"""
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    """用邮件令牌重置密码"""
+    token: str = Field(..., description="邮件中的一次性验证码")
+    new_password: str = Field(..., min_length=6, max_length=128, description="新密码")
+
+
+class VerifyEmailRequest(BaseModel):
+    """验证邮箱"""
+    token: str = Field(..., description="邮件中的一次性验证码")
+
+
+@router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+async def forgot_password(
+    data: EmailRequest,
+    db: AsyncSession = Depends(get_async_db),
+):
+    """自助找回密码：向注册邮箱发送一次性重置链接（不泄露注册状态）。"""
+    return await email_token_service.request_password_reset(db, data.email)
+
+
+@router.post("/reset-password")
+async def reset_password(
+    data: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_async_db),
+):
+    """用邮件中的验证码设置新密码；验证码一次性、一小时内有效。"""
+    return await email_token_service.reset_password(db, data.token, data.new_password)
+
+
+@router.post("/verify-email")
+async def verify_email(
+    data: VerifyEmailRequest,
+    db: AsyncSession = Depends(get_async_db),
+):
+    """用邮件中的验证码完成邮箱验证。"""
+    return await email_token_service.verify_email(db, data.token)
+
+
+@router.post("/resend-verification", status_code=status.HTTP_202_ACCEPTED)
+async def resend_verification(
+    data: EmailRequest,
+    db: AsyncSession = Depends(get_async_db),
+):
+    """重发注册验证邮件（未收到邮件时的兜底入口）。"""
+    return await email_token_service.request_verification(db, data.email)
 
 
 @router.post("/login")

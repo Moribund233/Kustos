@@ -124,6 +124,19 @@ hsts_max_age = 31536000
 # PKCE 授权码有效期（分钟）；桌面端登录用，够用户点一次"允许"，短到泄漏窗口可忽略
 pkce_code_ttl_minutes = 5
 
+[smtp]
+# SMTP 服务器地址；留空 = 未配置，服务不发邮件。可用 KUSTOS_SMTP_HOST 注入
+host = ""
+# 端口、发件人、超时
+port = 587
+from_email = "noreply@kustos.local"
+timeout_seconds = 10.0
+# 用户名/密码（授权码）只允许经 KUSTOS_SMTP_USERNAME / KUSTOS_SMTP_PASSWORD 注入
+use_tls = false
+start_tls = true
+# 验证/重置验证码有效期（秒）
+token_ttl_seconds = 3600
+
 [logging]
 # 审计日志文件路径（启用日期目录时实际写入 <父目录>/<YYYY-MM-DD>/<文件名>，
 # 默认值 logs/audit.log 因此落位 logs/<日期>/audit.log）

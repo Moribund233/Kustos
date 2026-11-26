@@ -782,6 +782,16 @@ async def grafana_sso_endpoint(
 # ============== Redis 运维状态（只读） ==============
 
 
+@router.get("/api/app/email/status", tags=["app-management"])
+async def get_email_status_endpoint(
+    current_user: User = Depends(get_current_admin_user),
+):
+    """邮件能力状态（仅管理员，只读）：SMTP 配置形态与凭据是否已填，不含凭据明文。"""
+    from app.utils.email_utils import get_email_status
+
+    return get_email_status()
+
+
 @router.get("/api/app/redis/status", tags=["app-management"])
 async def get_redis_status_endpoint(
     current_user: User = Depends(get_current_admin_user),

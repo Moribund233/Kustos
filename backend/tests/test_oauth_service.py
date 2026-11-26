@@ -1,3 +1,5 @@
+from unittest.mock import AsyncMock, patch
+
 import pytest
 import respx
 from sqlalchemy import select
@@ -83,6 +85,44 @@ class TestOAuthServiceHandleCallback:
         user = await async_db.get(User, result["id"])
         assert user is not None
         assert user.email == "oauth@github.com"
+
+    @pytest.mark.asyncio
+    async def test_handle_callback_sends_verification_for_new_user(self, async_db):
+        """OAuth 首次建号也走邮箱验证，避免第三方邮箱未确认即成为账号。"""
+        from app.services.auth.oauth_service import OAuthService
+        from app.core.config import Config
+
+        config = Config()
+        config.oauth.github_client_id = "test_client_id"
+        config.oauth.github_client_secret = "test_secret"
+        config.oauth.github_redirect_uri = "http://localhost:5173/auth/github/callback"
+
+        service = OAuthService(config)
+        state = (await service.initiate_login("github"))["state"]
+
+        with patch(
+            "app.services.auth.email_token_service.send_notification_email",
+            new_callable=AsyncMock,
+            return_value=True,
+        ) as mock_send:
+            with respx.mock:
+                respx.post(GITHUB_TOKEN_URL).respond(
+                    status_code=200,
+                    json={"access_token": "gho_test_token", "token_type": "bearer", "scope": "user"},
+                )
+                respx.get("https://api.github.com/user").respond(
+                    status_code=200,
+                    json={
+                        "id": "00000000-0000-0000-0000-000000000001",
+                        "login": "oauth_new_user",
+                        "email": "oauth-new@github.com",
+                        "name": "OAuth New User",
+                    },
+                )
+                await service.handle_callback(async_db, "github", "test_code", state)
+
+        mock_send.assert_awaited_once()
+        assert mock_send.await_args.kwargs["to_email"] == "oauth-new@github.com"
 
     @pytest.mark.asyncio
     async def test_handle_callback_links_existing_user_by_email(self, async_db, async_test_user):

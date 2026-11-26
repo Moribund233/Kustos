@@ -52,6 +52,21 @@ const AdminPage = lazy(() =>
 const LoginPage = lazy(() =>
   import("@/features/auth/pages/login-page").then((m) => ({ default: m.LoginPage })),
 );
+const ForgotPasswordPage = lazy(() =>
+  import("@/features/auth/pages/email-flows-page").then((m) => ({
+    default: m.ForgotPasswordPage,
+  })),
+);
+const ResetPasswordPage = lazy(() =>
+  import("@/features/auth/pages/email-flows-page").then((m) => ({
+    default: m.ResetPasswordPage,
+  })),
+);
+const VerifyEmailPage = lazy(() =>
+  import("@/features/auth/pages/email-flows-page").then((m) => ({
+    default: m.VerifyEmailPage,
+  })),
+);
 const PreviewPage = lazy(() =>
   import("@/features/preview/pages/preview-page").then((m) => ({ default: m.PreviewPage })),
 );
@@ -79,6 +94,30 @@ export const router = createBrowserRouter([
           <LoginPage />
         </Suspense>
       </AnonOnly>
+    ),
+  },
+  {
+    path: "/forgot-password",
+    element: (
+      <Suspense fallback={<PageFallback />}>
+        <ForgotPasswordPage />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/reset-password",
+    element: (
+      <Suspense fallback={<PageFallback />}>
+        <ResetPasswordPage />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/verify-email",
+    element: (
+      <Suspense fallback={<PageFallback />}>
+        <VerifyEmailPage />
+      </Suspense>
     ),
   },
   {

@@ -155,6 +155,7 @@ class OAuthService:
             )
         )
         account = existing.scalar_one_or_none()
+        created_new = False
 
         if account:
             user = await db.get(User, account.user_id)
@@ -183,6 +184,7 @@ class OAuthService:
                 )
                 db.add(user)
                 await db.flush()
+                created_new = True
 
             account = UserOAuthAccount(
                 user_id=user.id,
@@ -195,6 +197,11 @@ class OAuthService:
             db.add(account)
 
         await db.flush()
+        if created_new and user_info.email:
+            # 第三方邮箱未经本实例验证，首次建号走同一套验证邮件
+            from app.services.auth import email_token_service
+
+            await email_token_service.request_verification(db, user.email)
         await db.refresh(user)
 
         tokens = create_token_pair(user, extra_claims={"oauth_provider": provider_name})

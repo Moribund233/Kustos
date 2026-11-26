@@ -92,6 +92,11 @@ SECTION_META: Dict[str, ConfigSection] = {
         writable=False,
         bootstrap_excluded_keys=frozenset({"secret_key"}),
     ),
+    # 邮件凭据属部署态：整节不可写，password 永不落配置表
+    "smtp": ConfigSection(
+        writable=False,
+        bootstrap_excluded_keys=frozenset({"password"}),
+    ),
     "logging": ConfigSection(writable=False),
     "database": ConfigSection(
         writable=True,

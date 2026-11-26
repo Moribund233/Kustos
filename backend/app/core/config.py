@@ -338,6 +338,22 @@ class SecuritySettings(SectionSettings):
         return v
 
 
+class SmtpSettings(SectionSettings):
+    """SMTP 邮件配置；凭据只允许 env 注入，不落运行期配置表。"""
+    _config_section: ClassVar[str] = "smtp"
+    model_config = SettingsConfigDict(env_prefix="KUSTOS_SMTP_", extra="ignore")
+
+    host: str = Field(default="", description="SMTP 服务器地址；为空表示未配置，不发邮件")
+    port: int = Field(default=587, ge=1, le=65535, description="SMTP 端口")
+    username: str = Field(default="", description="SMTP 用户名；为空时不认证")
+    password: str = Field(default="", description="SMTP 密码/授权码")
+    use_tls: bool = Field(default=False, description="是否使用隐式 TLS（通常配 465 端口）")
+    start_tls: bool = Field(default=True, description="是否使用 STARTTLS（通常配 587 端口）")
+    from_email: str = Field(default="noreply@kustos.local", description="发件人地址")
+    timeout_seconds: float = Field(default=10.0, ge=1.0, description="单次发信超时（秒）")
+    token_ttl_seconds: int = Field(default=3600, ge=60, description="邮件验证码有效期（秒）")
+
+
 class RedisSettings(SectionSettings):
     """Redis 配置类"""
     _config_section: ClassVar[str] = "redis"
@@ -917,6 +933,7 @@ class Config(BaseSettings):
     cors: CORSSettings = Field(default_factory=CORSSettings)
     storage: StorageSettings = Field(default_factory=StorageSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
+    smtp: SmtpSettings = Field(default_factory=SmtpSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)
     redis: RedisSettings = Field(default_factory=RedisSettings)

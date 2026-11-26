@@ -122,6 +122,7 @@ async def notify_pr_review_submitted(
         target_type="pull_request",
         target_id=pr_id,
         actor_id=reviewer_id,
+        send_email=True,
     )
 
 
@@ -154,6 +155,7 @@ async def notify_pr_merged(
         target_type="pull_request",
         target_id=pr_id,
         actor_id=merger_id,
+        send_email=True,
     )
 
 
@@ -190,6 +192,7 @@ async def notify_pr_comment(
         target_type="pull_request",
         target_id=pr_id,
         actor_id=commenter_id,
+        send_email=True,
     )
 
 
@@ -225,6 +228,7 @@ async def notify_mentions(
         target_type=target_type,
         target_id=target_id,
         actor_id=actor_id,
+        send_email=True,
     )
 
 
@@ -318,6 +322,7 @@ async def notify_issue_comment(
         target_type="issue",
         target_id=issue_id,
         actor_id=commenter_id,
+        send_email=True,
     )
 
 
@@ -345,6 +350,7 @@ async def notify_release_published(
         target_type="release",
         target_id=release_id,
         actor_id=actor_id,
+        send_email=True,
     )
 
 

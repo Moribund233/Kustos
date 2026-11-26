@@ -81,7 +81,7 @@ async def should_send_email(db: AsyncSession, user_id: uuid.UUID, event_type: st
     """是否给该事件发邮件。
 
     参数是**事件类型**（``review_requested`` 这类），内部先折算成偏好键；
-    表里没有的事件默认发送，由调用方用「SMTP 是否配置」再收一道。
+    表里没有的事件默认发送；SMTP 配置检查在发信函数内完成。
     """
     key = EVENT_PREFERENCE_KEY.get(event_type, event_type)
     prefs = await get_or_create(db, user_id)

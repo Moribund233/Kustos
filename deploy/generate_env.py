@@ -30,6 +30,7 @@ Kustos .env 生成脚本
     KUSTOS_APP_DEBUG               调试模式（固定 false，可手动改）
     LOG_LEVEL                       日志级别（固定 info，可手动改）
     KUSTOS_ADMIN_ALLOWED_SOURCES   Admin 控制台来源白名单（IP/CIDR；留空=网关拒绝）
+    KUSTOS_SMTP_*                  邮件服务器与授权码；host 留空表示未配置
 """
 from __future__ import annotations
 
@@ -96,6 +97,15 @@ DEFAULT_VARS: dict[str, str] = {
     # Admin 控制台来源白名单：网关按此放行 /api/app/*（IP 或 IPv4 CIDR，
     # 逗号/分号/空格分隔）；留空则网关拒绝一切 admin API 访问。
     "KUSTOS_ADMIN_ALLOWED_SOURCES": "",
+    # 邮件：host 留空 = 未配置，验证/找回与通知邮件静默跳过；凭据由实例管理员填入。
+    "KUSTOS_SMTP_HOST": "",
+    "KUSTOS_SMTP_PORT": "587",
+    "KUSTOS_SMTP_USERNAME": "",
+    "KUSTOS_SMTP_PASSWORD": "",
+    "KUSTOS_SMTP_USE_TLS": "false",
+    "KUSTOS_SMTP_START_TLS": "true",
+    "KUSTOS_SMTP_FROM_EMAIL": "noreply@kustos.local",
+    "KUSTOS_SMTP_TOKEN_TTL_SECONDS": "3600",
     # 监控栈 (Prometheus/Grafana) 部署偏好; install.sh 据此启停并在之后沿用。
     "MONITORING_ENABLED": "false",
 }

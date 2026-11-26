@@ -14,6 +14,7 @@ from app.api.prefixes import get_route_prefix
 from app.models.async_db import get_async_db
 from app.models.user import User
 from app.api.deps import get_current_user, get_current_admin_user
+from app.services.auth import email_token_service
 from app.services.auth.user_service import (
     get_users as service_get_users,
     get_user_by_id as service_get_user_by_id,
@@ -391,7 +392,9 @@ async def create_user(
         ConflictException: 用户名或邮箱已存在时抛出409异常
         ValidationException: 请求参数无效时抛出422异常
     """
-    return await service_create_user(user_data.model_dump(), db)
+    created = await service_create_user(user_data.model_dump(), db)
+    await email_token_service.request_verification(db, created["email"])
+    return created
 
 
 @router.post("/{user_id}/password", summary="管理员重置用户密码")

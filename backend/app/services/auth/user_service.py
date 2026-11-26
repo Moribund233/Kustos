@@ -195,6 +195,16 @@ async def update_user(user_id: uuid.UUID, user_data: dict, db: AsyncSession, cur
                     error_code="admin_remove_last_forbidden",
                 )
 
+    # 改邮箱等同于换了一个待验证地址：先查重，再对旧地址签发的令牌作废
+    new_email = user_data.get("email")
+    email_changed = new_email is not None and new_email != db_user.email
+    if email_changed:
+        duplicate = await db.execute(select(User).where(User.email == new_email))
+        if duplicate.scalar_one_or_none() is not None:
+            raise ConflictException(
+                detail="Email already exists", error_code="email_already_exists"
+            )
+
     # 更新用户信息（排除敏感字段）
     for key, value in user_data.items():
         if key == "password":
@@ -207,6 +217,10 @@ async def update_user(user_id: uuid.UUID, user_data: dict, db: AsyncSession, cur
             setattr(db_user, key, value)
 
     await db.flush()
+    if email_changed:
+        from app.services.auth import email_token_service
+
+        await email_token_service.request_verification(db, new_email)
     await db.refresh(db_user)
 
     return user_to_dict(db_user)

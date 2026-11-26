@@ -44,6 +44,14 @@ interface IndexOverview {
   semantic_enabled?: boolean;
 }
 
+interface EmailStatus {
+  configured?: boolean;
+  host?: string;
+  port?: number;
+  from_email?: string;
+  credentials_configured?: boolean;
+}
+
 interface MetricsPoint {
   t: number;
   rpm: number;
@@ -108,6 +116,12 @@ export function CapabilitiesPanel() {
       unwrap(await api.GET("/api/app/search/index-overview")) as unknown as IndexOverview,
   });
 
+  const emailQuery = useApiQuery<EmailStatus>({
+    queryKey: ["admin", "email-status"],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/app/email/status")) as unknown as EmailStatus,
+  });
+
   const metricsQuery = useApiQuery<MetricsResponse>({
     queryKey: ["admin", "metrics", metricsRange],
     queryFn: async () =>
@@ -138,6 +152,10 @@ export function CapabilitiesPanel() {
 
   return (
     <div className="grid gap-3.5 lg:grid-cols-2">
+      <section className="lg:col-span-2">
+        <RedisPanel />
+      </section>
+
       <section className="border-edge-1 bg-ink-850/40 rounded-[10px] border p-4">
         <h3 className="text-bone text-sm font-semibold">{t("admin.capAgent")}</h3>
         {errorText(keyQuery.error, t) ? (
@@ -195,14 +213,46 @@ export function CapabilitiesPanel() {
         )}
       </section>
 
-      <section className="lg:col-span-2">
-        <RedisPanel />
+      <section className="border-edge-1 bg-ink-850/40 rounded-[10px] border p-4">
+        <h3 className="text-bone text-sm font-semibold">{t("admin.capEmail")}</h3>
+        {errorText(emailQuery.error, t) ? (
+          <p className="text-muted-2 mt-2 text-xs">{errorText(emailQuery.error, t)}</p>
+        ) : emailQuery.isPending ? (
+          <CapabilitySkeleton rows={3} />
+        ) : (
+          <div className="mt-2 flex flex-col gap-1.5 text-xs text-muted-2">
+            <p>
+              {t("admin.capStatus")}
+              <span className={emailQuery.data?.configured ? "text-sage" : "text-amber-2"}>
+                {emailQuery.data?.configured ? t("admin.configured") : t("admin.notConfigured")}
+              </span>
+            </p>
+            <p>
+              {t("admin.smtpHost")}
+              <span className="text-bone-2 font-mono">
+                {emailQuery.data?.host
+                  ? `${emailQuery.data.host}:${emailQuery.data.port ?? ""}`
+                  : "—"}
+              </span>
+            </p>
+            <p>
+              {t("admin.smtpFrom")}
+              <span className="text-bone-2 font-mono">{emailQuery.data?.from_email ?? "—"}</span>
+            </p>
+            <p>
+              {t("admin.smtpCredentials")}
+              <span className={emailQuery.data?.credentials_configured ? "text-sage" : "text-amber-2"}>
+                {emailQuery.data?.credentials_configured ? t("settings.enabled") : t("settings.disabled")}
+              </span>
+            </p>
+          </div>
+        )}
       </section>
 
       <section className="border-edge-1 bg-ink-850/40 rounded-[10px] border p-4">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-bone text-sm font-semibold">{t("admin.capMetrics")}</h3>
-          {/* 后端支持 5m/30m/1h/6h/24h 五个窗口，此前写死 1h */}
+          {/* 后端支持 5m/30m/1h/6h/24h 五个窗口 */}
           <Select value={metricsRange} onValueChange={(value) => setMetricsRange(value as MetricsRange)}>
             <SelectTrigger
               size="sm"
@@ -238,7 +288,7 @@ export function CapabilitiesPanel() {
         )}
       </section>
 
-      <section className="border-edge-1 bg-ink-850/40 rounded-[10px] border p-4 lg:col-span-2">
+      <section className="border-edge-1 bg-ink-850/40 rounded-[10px] border p-4">
         <h3 className="text-bone text-sm font-semibold">{t("admin.logCleanup")}</h3>
         <p className="text-muted-2 mt-1 text-xs">{t("admin.logCleanupHint")}</p>
         <div className="mt-2 flex items-center gap-2">

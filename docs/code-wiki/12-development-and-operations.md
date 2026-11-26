@@ -85,8 +85,21 @@ uv run uvicorn app.main:app --reload --port 8000
 | `KUSTOS_AGENT_ENABLED` / `KUSTOS_AGENT_API_KEY` | Agent | LLM |
 | `KUSTOS_SEARCH_EMBEDDING_ENABLED` | 语义 | 复用 Agent key |
 | `KUSTOS_ADMIN_ALLOWED_SOURCES` | 生产 | Admin 控制台 IP 白名单 |
+| `KUSTOS_SMTP_*` | 否 | 邮件发信：host 留空即未配置（验证/找回/通知邮件静默跳过）；凭据见下方 |
 | `KUSTOS_DOCKER_HOST` / `KUSTOS_DOCKER_WRITE_HOST` | 生产 | 编排状态/窄写 |
 | `KUSTOS_GRAFANA_*` | 监控 | Grafana SSO |
+
+邮件相关变量（`host` 留空即整站不发邮件，验证码邮件照常生成但不投递）：
+
+| 变量 | 说明 |
+|---|---|
+| `KUSTOS_SMTP_HOST` / `KUSTOS_SMTP_PORT` | SMTP 服务器与端口（默认 587） |
+| `KUSTOS_SMTP_USERNAME` / `KUSTOS_SMTP_PASSWORD` | 授权码凭据；留空表示匿名 relay |
+| `KUSTOS_SMTP_USE_TLS` / `KUSTOS_SMTP_START_TLS` | 隐式 TLS（465 端口）/ STARTTLS（587 端口）；QQ 邮箱用 587 时设 `USE_TLS=false`、`START_TLS=true` |
+| `KUSTOS_SMTP_FROM_EMAIL` | 发件人地址 |
+| `KUSTOS_SMTP_TOKEN_TTL_SECONDS` | 一次性验证码有效期（秒，默认 3600） |
+
+邮件只发短验证码，用户到自己实例的 `/verify-email` 或 `/reset-password` 页面输入。管理台「能力」页的邮件卡片只读展示 `configured` / host / port / 发件人与凭据是否已填，不回传密码。
 
 完整清单见 [03-bootstrap-and-config.md](03-bootstrap-and-config.md) 与 `config.example.toml`。
 

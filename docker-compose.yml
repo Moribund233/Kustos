@@ -67,6 +67,15 @@ services:
       # 语义检索开关（embedding key 也由管理面录入数据库；未配 key 时语义自动降级为关键词，
       # search_code 响应的 semantic_used 会如实标记为 false）
       KUSTOS_SEARCH_EMBEDDING_ENABLED: "${KUSTOS_SEARCH_EMBEDDING_ENABLED:-false}"
+      # 邮件：host 留空即未配置，验证/找回与通知邮件静默跳过；凭据由管理员注入
+      KUSTOS_SMTP_HOST: "${KUSTOS_SMTP_HOST:-}"
+      KUSTOS_SMTP_PORT: "${KUSTOS_SMTP_PORT:-587}"
+      KUSTOS_SMTP_USERNAME: "${KUSTOS_SMTP_USERNAME:-}"
+      KUSTOS_SMTP_PASSWORD: "${KUSTOS_SMTP_PASSWORD:-}"
+      KUSTOS_SMTP_USE_TLS: "${KUSTOS_SMTP_USE_TLS:-false}"
+      KUSTOS_SMTP_START_TLS: "${KUSTOS_SMTP_START_TLS:-true}"
+      KUSTOS_SMTP_FROM_EMAIL: "${KUSTOS_SMTP_FROM_EMAIL:-noreply@kustos.local}"
+      KUSTOS_SMTP_TOKEN_TTL_SECONDS: "${KUSTOS_SMTP_TOKEN_TTL_SECONDS:-3600}"
     volumes:
       - repos:/data/repositories
       - lfs:/data/lfs

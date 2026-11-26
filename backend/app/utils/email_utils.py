@@ -1,15 +1,17 @@
 """
-Email notification utility module
+邮件通知工具。
 
-Provides async email sending with HTML templating for notifications.
+提供异步发信与 HTML 模板渲染；SMTP 参数统一从 [smtp] 配置节读取，
+未配置服务器时直接放弃发送。
 """
-import os
-from typing import Optional
 import logging
+from typing import Optional
 from email.message import EmailMessage
 
 import aiosmtplib
 from jinja2 import Template
+
+from app.core.config import get_config_value
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,24 @@ EMAIL_TEMPLATE = """
 """
 
 
+def get_email_status() -> dict:
+    """供管理台「能力」页展示的邮件配置状态；不含任何凭据明文。"""
+    host = get_config_value("smtp", "host", "")
+    username = get_config_value("smtp", "username", "")
+    password = get_config_value("smtp", "password", "")
+    return {
+        "configured": bool(host),
+        "host": host,
+        "port": get_config_value("smtp", "port", 587),
+        "from_email": get_config_value("smtp", "from_email", "noreply@kustos.local"),
+        "use_tls": bool(get_config_value("smtp", "use_tls", False)),
+        "start_tls": bool(get_config_value("smtp", "start_tls", True)),
+        "token_ttl_seconds": get_config_value("smtp", "token_ttl_seconds", 3600),
+        "username_configured": bool(username),
+        "credentials_configured": bool(username and password),
+    }
+
+
 def build_notification_html(
     title: str,
     message: str,
@@ -58,18 +78,19 @@ def build_notification_html(
     action_label: Optional[str] = None,
 ) -> str:
     """
-    Build HTML content for a notification email.
-    
+    渲染通知邮件 HTML。
+
     Args:
-        title: Email title/subject
-        message: Notification message content
-        action_url: Optional URL for action button
-        action_label: Optional label for action button (defaults to 'View Details')
-    
+        title: 邮件标题
+        message: 通知正文
+        action_url: 可选的操作链接
+        action_label: 操作链接文案（默认 View Details）
+
     Returns:
-        str: Rendered HTML string
+        str: 渲染后的 HTML；用户输入一律转义，不原样拼进模板
     """
-    template = Template(EMAIL_TEMPLATE)
+    # 标题/正文含用户可控内容（PR 标题、用户名、评论摘要），必须自动转义
+    template = Template(EMAIL_TEMPLATE, autoescape=True)
     return template.render(
         title=title,
         message=message,
@@ -87,53 +108,59 @@ async def send_notification_email(
     action_label: Optional[str] = None,
 ) -> bool:
     """
-    Send a notification email asynchronously.
-    
+    异步发送通知邮件。
+
     Args:
-        to_email: Recipient email address
-        subject: Email subject line
-        title: Title for the email template
-        message: Message content
-        action_url: Optional URL for action button
-        action_label: Optional label for action button
-    
+        to_email: 收件人地址
+        subject: 邮件主题
+        title: 模板标题
+        message: 通知正文
+        action_url: 可选的操作链接
+        action_label: 操作链接文案
+
     Returns:
-        bool: True if sent successfully, False on failure
+        bool: 成功返回 True；未配置 SMTP 或发送失败返回 False
     """
     try:
+        smtp_host = get_config_value("smtp", "host", "")
+        if not smtp_host:
+            logger.debug("SMTP 未配置，跳过邮件发送")
+            return False
+        smtp_port = get_config_value("smtp", "port", 587)
+        smtp_username = get_config_value("smtp", "username", "")
+        smtp_password = get_config_value("smtp", "password", "")
+        smtp_use_tls = get_config_value("smtp", "use_tls", False)
+        smtp_start_tls = get_config_value("smtp", "start_tls", True)
+        from_email = get_config_value("smtp", "from_email", "noreply@kustos.local")
+        timeout = get_config_value("smtp", "timeout_seconds", 10.0)
+
         html_content = build_notification_html(
             title=title,
             message=message,
             action_url=action_url,
             action_label=action_label,
         )
-        
-        # Get SMTP configuration from environment variables
-        smtp_host = os.getenv("SMTP_HOST", "localhost")
-        smtp_port = int(os.getenv("SMTP_PORT", "587"))
-        smtp_username = os.getenv("SMTP_USERNAME", "")
-        smtp_password = os.getenv("SMTP_PASSWORD", "")
-        smtp_use_tls = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
-        from_email = os.getenv("SMTP_FROM_EMAIL", "noreply@kustos.local")
-        
+
         msg = EmailMessage()
         msg["From"] = from_email
         msg["To"] = to_email
         msg["Subject"] = subject
         msg.set_content(html_content, subtype="html")
-        
+
         await aiosmtplib.send(
             msg,
             hostname=smtp_host,
             port=smtp_port,
-            username=smtp_username if smtp_username else None,
-            password=smtp_password if smtp_password else None,
+            username=smtp_username or None,
+            password=smtp_password or None,
             use_tls=smtp_use_tls,
+            start_tls=smtp_start_tls,
+            timeout=timeout,
         )
-        
-        logger.info(f"Notification email sent to {to_email}")
+
+        logger.info("通知邮件已发送至 %s", to_email)
         return True
-        
+
     except Exception as e:
-        logger.error(f"Failed to send notification email to {to_email}: {str(e)}")
+        logger.error("发送通知邮件至 %s 失败: %s", to_email, str(e))
         return False

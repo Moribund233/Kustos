@@ -42,6 +42,14 @@ interface AuthState {
   login: (username: string, password: string) => Promise<void>;
   /** 自助注册（POST /api/v1/users）；成功后需再调 login 取得会话。 */
   register: (input: RegisterInput) => Promise<void>;
+  /** 申请重置密码邮件（POST /api/v1/auth/forgot-password）。 */
+  forgotPassword: (email: string) => Promise<void>;
+  /** 重发注册验证邮件（POST /api/v1/auth/resend-verification）。 */
+  resendVerification: (email: string) => Promise<void>;
+  /** 用邮件验证码设置新密码（POST /api/v1/auth/reset-password）。 */
+  resetPassword: (token: string, newPassword: string) => Promise<void>;
+  /** 用邮件验证码验证邮箱（POST /api/v1/auth/verify-email）。 */
+  verifyEmail: (token: string) => Promise<void>;
   logout: () => Promise<void>;
   /** 启动时用 refresh token 恢复会话；无 refresh 或刷新失败转 anon。 */
   restore: () => Promise<void>;
@@ -102,6 +110,28 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     } finally {
       set({ pending: false });
     }
+  },
+
+  forgotPassword: async (email) => {
+    const res = await api.POST("/api/v1/auth/forgot-password", { body: { email } });
+    if (!res.data) throw toApiError(res.error, res.response.status, "forgot password failed");
+  },
+
+  resendVerification: async (email) => {
+    const res = await api.POST("/api/v1/auth/resend-verification", { body: { email } });
+    if (!res.data) throw toApiError(res.error, res.response.status, "resend verification failed");
+  },
+
+  resetPassword: async (token, newPassword) => {
+    const res = await api.POST("/api/v1/auth/reset-password", {
+      body: { token, new_password: newPassword },
+    });
+    if (!res.data) throw toApiError(res.error, res.response.status, "reset password failed");
+  },
+
+  verifyEmail: async (token) => {
+    const res = await api.POST("/api/v1/auth/verify-email", { body: { token } });
+    if (!res.data) throw toApiError(res.error, res.response.status, "verify email failed");
   },
 
   logout: async () => {
