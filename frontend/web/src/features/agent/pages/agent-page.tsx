@@ -3,10 +3,12 @@ import {
   BarChart3,
   Bot,
   Brain,
+  ChevronDown,
   Check,
   FileDiff,
   FileText,
   Info,
+  LayoutGrid,
   PenLine,
   Plus,
   Search,
@@ -16,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -33,8 +35,16 @@ import {
   type DockTab,
   type Tone,
 } from "@/components/kit/kit";
-import { SkeletonRows } from "@/components/kit/skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -455,7 +465,7 @@ export function AgentPage() {
   ];
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1680px] flex-col px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-6">
+    <div className="mx-auto flex h-[calc(100dvh_-_56px)] w-full max-w-[1680px] flex-col overflow-hidden px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-6">
       {/* 页头：与 Code / PR 等仓库页同款版式，排在框体外 */}
       <header className="border-edge-1 flex flex-none items-end justify-between gap-7 border-b pb-5">
         <div className="min-w-0">
@@ -464,17 +474,27 @@ export function AgentPage() {
             {t("agent.title")}
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setFresh(true);
-            setSearchParams({});
-          }}
-          className="bg-amber border-amber hover:bg-amber-2 hover:border-amber-2 inline-flex h-[27px] flex-none items-center gap-[5px] rounded-md border px-2.5 text-xs font-semibold text-ink-950 transition-colors"
-        >
-          <Plus className="size-[13px]" aria-hidden="true" />
-          {t("agent.newConversation")}
-        </button>
+        <div className="flex flex-none items-center gap-2">
+          <ConversationSwitcher
+            conversations={conversations}
+            current={fresh ? null : selected}
+            onSelect={(jobId) => {
+              setFresh(false);
+              setSearchParams({ job: jobId });
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setFresh(true);
+              setSearchParams({});
+            }}
+            className="bg-amber border-amber hover:bg-amber-2 hover:border-amber-2 inline-flex h-[27px] flex-none items-center gap-[5px] rounded-md border px-2.5 text-xs font-semibold text-ink-950 transition-colors"
+          >
+            <Plus className="size-[13px]" aria-hidden="true" />
+            {t("agent.newConversation")}
+          </button>
+        </div>
       </header>
 
       {/* 右缘 dock：用量与会话信息浮在画布上，不挤占对话流宽度 */}
@@ -494,89 +514,61 @@ export function AgentPage() {
           )
         }
       >
-        <div className="border-edge-2 bg-ink-900/60 grid min-h-[600px] flex-1 grid-cols-[252px_minmax(0,1fr)] overflow-hidden rounded-[14px] border">
-        {/* 左栏：会话列表 */}
-        <aside
-          className="border-edge-2 bg-ink-850/40 flex min-w-0 flex-col overflow-hidden border-r"
-          aria-label={t("agent.conversationListAria")}
-        >
-          <div className="border-edge-1 flex flex-none items-center justify-between gap-1.5 border-b px-2.5 py-2.5">
-            <span className="text-faint text-2xs font-semibold tracking-[0.13em] uppercase">
-              {t("agent.conversations")}
-            </span>
-            <span className="rounded-full bg-bone/[0.06] px-1.5 font-mono text-2xs leading-[14px]">
-              {conversations.length}
-            </span>
-          </div>
+        <div className="border-edge-2 bg-ink-900/60 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border">
+          <section
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            style={{
+              // 原型主栏的顶部暖色氛围光
+              background:
+                "radial-gradient(760px 340px at 50% -10%, rgba(242,174,91,0.045), transparent 68%), var(--color-ink-950)",
+            }}
+            aria-label={t("agent.threadAria")}
+          >
+            <ConversationThread
+              repoName={repo.name}
+              conversation={selected}
+              steps={mapSteps(stepsQuery.data ?? [], tracedJob?.status ?? "")}
+              deltas={deltas}
+              stepsLoading={stepsQuery.isPending && !!tracedJob}
+              onApprove={(jobId) => decide.mutate({ jobId, decision: "approve" })}
+              onReject={(jobId) => decide.mutate({ jobId, decision: "reject" })}
+              onStop={(jobId) => stop.mutate(jobId)}
+              deciding={decide.isPending}
+              stopping={stop.isPending}
+            />
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            {conversations.map((conversation) => (
-              <ConversationItem
-                key={conversation.id}
-                conversation={conversation}
-                active={!fresh && conversation.id === selected?.id}
-                onSelect={() => {
-                  setFresh(false);
-                  setSearchParams({ job: conversation.latest.id });
-                }}
-              />
-            ))}
-            {!conversations.length ? (
-              jobsQuery.isLoading ? (
-                <SkeletonRows rows={4} leading="dot" meta={false} rowClassName="px-3 py-3" />
-              ) : (
-                <p className="text-muted-2 px-3 py-6 text-center text-xs">{t("agent.noConversations")}</p>
-              )
-            ) : null}
-          </div>
+            <MarkdownComposer
+              value={draft}
+              onChange={setDraft}
+              onSubmit={submit}
+              placeholder={t("agent.composerPlaceholder")}
+              sendLabel={send.isPending ? t("agent.sending") : t("agent.send")}
+              disabled={send.isPending}
+              hint={selected ? t("agent.composerHint") : t("agent.repoAccessHint")}
+              repoId={repo?.id}
+              repoPath={repo?.path}
+              enterToSend
+              className="border-edge-2 bg-ink-850/40 border-t px-[18px] py-3 shrink-0"
+            />
 
-          <div className="border-edge-2 text-muted-2 flex flex-none items-center gap-1.5 border-t px-3 py-[9px] text-2xs">
-            <Lamp tone={awaitingCount ? "warn" : "good"} live={Boolean(awaitingCount)} className="size-[5px]" />
-            {awaitingCount
-              ? t("agent.activeSummary", { active: activeCount, awaiting: awaitingCount })
-              : activeCount
-                ? t("agent.activeNoAwaiting", { active: activeCount })
-                : t("agent.noActiveRuns")}
-          </div>
-        </aside>
-
-        {/* 右栏：对话流 + 常驻输入框 */}
-        <section
-          className="flex min-w-0 flex-col overflow-hidden"
-          style={{
-            // 原型主栏的顶部暖色氛围光
-            background:
-              "radial-gradient(760px 340px at 50% -10%, rgba(242,174,91,0.045), transparent 68%), var(--color-ink-950)",
-          }}
-          aria-label={t("agent.threadAria")}
-        >
-          <ConversationThread
-            repoName={repo.name}
-            conversation={selected}
-            steps={mapSteps(stepsQuery.data ?? [], tracedJob?.status ?? "")}
-            deltas={deltas}
-            stepsLoading={stepsQuery.isPending && !!tracedJob}
-            onApprove={(jobId) => decide.mutate({ jobId, decision: "approve" })}
-            onReject={(jobId) => decide.mutate({ jobId, decision: "reject" })}
-            onStop={(jobId) => stop.mutate(jobId)}
-            deciding={decide.isPending}
-            stopping={stop.isPending}
-          />
-
-          <MarkdownComposer
-            value={draft}
-            onChange={setDraft}
-            onSubmit={submit}
-            placeholder={t("agent.composerPlaceholder")}
-            sendLabel={send.isPending ? t("agent.sending") : t("agent.send")}
-            disabled={send.isPending}
-            hint={selected ? t("agent.composerHint") : t("agent.repoAccessHint")}
-            repoId={repo?.id}
-            repoPath={repo?.path}
-            enterToSend
-            className="border-edge-2 bg-ink-850/40 border-t px-[18px] py-3"
-          />
-        </section>
+            {/* 会话统计固定在输入框下方，不随对话流滚动 */}
+            <div className="border-edge-2 bg-ink-850/40 text-muted-2 flex flex-none items-center gap-[7px] border-t px-[18px] py-2 font-mono text-2xs tabular-nums">
+              <span>{selected?.latest.id.slice(0, 8) ?? "—"}</span>
+              <span className="text-faint">·</span>
+              <span>{repo.name}</span>
+              <span className="text-faint">·</span>
+              <span>{selected?.latest.model ?? t("agent.instanceDefault")}</span>
+              {selected && selected.usage.total > 0 ? (
+                <span className="ml-auto inline-flex items-center gap-1.5">
+                  <span className="text-faint">{t("agent.usageSessionTotal")}</span>
+                  {abbreviatedTokens(selected.usage.total)}
+                  <span className="text-faint">
+                    ({t("agent.turns", { count: selected.usage.turns })})
+                  </span>
+                </span>
+              ) : null}
+            </div>
+          </section>
         </div>
       </Stage>
 
@@ -590,44 +582,176 @@ export function AgentPage() {
   );
 }
 
-/** 列表项：状态灯 + 标题 + 会话短 ID + 最近时间 + 状态胶囊。 */
-function ConversationItem({
-  conversation,
-  active,
+/** 会话切换器：下拉列最近会话，弹窗居中查看/搜索全部会话。 */
+function ConversationSwitcher({
+  conversations,
+  current,
   onSelect,
 }: {
-  conversation: Conversation;
-  active: boolean;
-  onSelect: () => void;
+  conversations: Conversation[];
+  current: Conversation | null;
+  onSelect: (jobId: string) => void;
 }) {
   const { t } = useTranslation();
-  const meta = statusMeta(mapStatus(conversation.latest.status), t("agent.running"));
-  const turns = conversation.turns.length;
+  const [allOpen, setAllOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    if (!allOpen) setQuery("");
+  }, [allOpen]);
+
+  const sorted = useMemo(
+    () =>
+      [...conversations].sort(
+        (a, b) =>
+          (Date.parse(b.latest.created_at ?? "") || 0) -
+          (Date.parse(a.latest.created_at ?? "") || 0),
+      ),
+    [conversations],
+  );
+  const recent = useMemo(() => {
+    const seen = new Set<string>();
+    return [current, ...sorted]
+      .filter((item): item is Conversation => item !== null)
+      .filter((item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      })
+      .slice(0, 5);
+  }, [current, sorted]);
+  const filtered = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
+    if (!keyword) return sorted;
+    return sorted.filter(
+      (item) =>
+        item.title.toLowerCase().includes(keyword) ||
+        item.id.includes(keyword) ||
+        item.latest.prompt.toLowerCase().includes(keyword),
+    );
+  }, [query, sorted]);
+
+  const choose = (conversation: Conversation) => {
+    setAllOpen(false);
+    onSelect(conversation.latest.id);
+  };
+
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className={cn(
-        "border-edge-1 hover:bg-ink-750/50 block w-full border-b px-3 py-[11px] text-left transition-colors",
-        active && "bg-[linear-gradient(90deg,rgba(242,174,91,0.1),rgba(242,174,91,0.02))] shadow-[inset_2px_0_0_rgba(242,174,91,0.9)]",
-      )}
-    >
-      <span className="flex items-start gap-[7px]">
-        <Lamp tone={meta.tone} live={meta.live} className="mt-[5px]" />
-        <span className={cn("truncate text-sm font-medium leading-snug", active ? "text-bone" : "text-bone-2")}>
-          {conversation.title}
-        </span>
-        <span className="text-faint ml-auto flex-none font-mono text-2xs">{formatRelative(conversation.latest.created_at)}</span>
-      </span>
-      <span className="text-muted-2 mt-1 block truncate font-mono text-2xs">
-        {conversation.id.slice(0, 8)} · {t("agent.turns", { count: turns })}
-      </span>
-      <span className="mt-1.5 flex items-center gap-1.5">
-        <StatusPill tone={meta.tone} lamp live={meta.live} className="h-[17px] px-1.5 text-2xs">
-          {meta.label}
-        </StatusPill>
-      </span>
-    </button>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={t("agent.switchConversation")}
+            title={current?.title ?? t("agent.conversations")}
+            className="border-edge-1 bg-ink-800/55 hover:border-edge-2 hover:bg-ink-800 text-muted flex h-8 max-w-[240px] shrink-0 items-center gap-2 rounded-md border px-2.5 text-xs transition-colors"
+          >
+            <Bot className="text-muted-2 size-[14px] shrink-0" aria-hidden="true" />
+            <span className={cn("truncate", current ? "text-bone-2" : "text-muted-2")}>
+              {current?.title ?? t("agent.conversations")}
+            </span>
+            <ChevronDown className="text-muted-2 size-3.5 shrink-0" aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-[260px]">
+          <DropdownMenuLabel className="text-muted-2 text-2xs font-semibold tracking-[0.13em] uppercase">
+            {t("agent.recentConversations")}
+          </DropdownMenuLabel>
+          {recent.length === 0 ? (
+            <DropdownMenuItem disabled className="text-muted-2 text-xs">
+              {t("agent.noConversations")}
+            </DropdownMenuItem>
+          ) : (
+            recent.map((item) => {
+              const meta = statusMeta(mapStatus(item.latest.status), t("agent.running"));
+              return (
+                <DropdownMenuItem
+                  key={item.id}
+                  onSelect={() => choose(item)}
+                  className="flex-col items-start gap-0.5 py-1.5"
+                >
+                  <span className="flex w-full items-center gap-1.5">
+                    <Lamp tone={meta.tone} live={meta.live} className="size-[5px]" />
+                    <span className={cn("truncate text-xs", item.id === current?.id ? "text-bone" : "text-bone-2")}>
+                      {item.title}
+                    </span>
+                    {item.id === current?.id ? (
+                      <Check className="text-amber ml-auto size-[13px] shrink-0" aria-hidden="true" />
+                    ) : null}
+                  </span>
+                  <span className="text-muted-2 ml-[11px] font-mono text-2xs">
+                    {item.id.slice(0, 8)} · {formatRelative(item.latest.created_at)}
+                  </span>
+                </DropdownMenuItem>
+              );
+            })
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setAllOpen(true)}>
+            <LayoutGrid className="text-muted-2 size-[14px]" aria-hidden="true" />
+            {t("agent.allConversations")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Dialog open={allOpen} onOpenChange={setAllOpen}>
+        <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="border-edge-1 shrink-0 border-b px-5 pt-4 pb-3">
+            <DialogTitle>{t("agent.allConversations")}</DialogTitle>
+            <DialogDescription>{t("agent.searchConversations")}</DialogDescription>
+          </DialogHeader>
+          <div className="shrink-0 px-4 pt-3 pb-2">
+            <div className="relative">
+              <Search
+                className="text-muted-2 pointer-events-none absolute top-1/2 left-2.5 size-[14px] -translate-y-1/2"
+                aria-hidden="true"
+              />
+              <Input
+                autoFocus
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && filtered[0]) choose(filtered[0]);
+                }}
+                placeholder={t("agent.searchConversations")}
+                aria-label={t("agent.searchConversations")}
+                className="pl-8"
+              />
+            </div>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3">
+            {filtered.length === 0 ? (
+              <p className="text-muted-2 px-3 py-9 text-center text-xs">{t("agent.noConversations")}</p>
+            ) : (
+              filtered.map((item) => {
+                const meta = statusMeta(mapStatus(item.latest.status), t("agent.running"));
+                const active = item.id === current?.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => choose(item)}
+                    className={cn(
+                      "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-ink-750/55",
+                      active && "bg-ink-750/40",
+                    )}
+                  >
+                    <Lamp tone={meta.tone} live={meta.live} className="size-[5px]" />
+                    <span className="min-w-0 flex-1">
+                      <span className="text-bone-2 block truncate text-xs">{item.title}</span>
+                      <span className="text-muted-2 mt-0.5 block truncate font-mono text-2xs">
+                        {item.id.slice(0, 8)} · {formatRelative(item.latest.created_at)}
+                      </span>
+                    </span>
+                    {active ? <Check className="text-amber size-[14px] shrink-0" aria-hidden="true" /> : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -682,24 +806,6 @@ function ConversationThread({
 
   return (
     <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] py-[17px]">
-      <header className="border-edge-1 mb-3 flex flex-wrap items-center gap-[7px] border-b pb-2.5">
-        <span className="text-muted-2 font-mono text-2xs">{conversation.id.slice(0, 8)}</span>
-        <span className="text-faint text-2xs">·</span>
-        <span className="text-muted-2 text-2xs">{repoName}</span>
-        <span className="text-faint text-2xs">·</span>
-        <span className="text-muted-2 font-mono text-2xs">{conversation.latest.model ?? t("agent.instanceDefault")}</span>
-        {/* 会话合计：逐轮数字收在这里，明细在右缘 dock 与弹窗 */}
-        {conversation.usage.total > 0 ? (
-          <span className="text-muted-2 ml-auto inline-flex items-center gap-1.5 font-mono text-2xs tabular-nums">
-            <span className="text-faint">{t("agent.usageSessionTotal")}</span>
-            {abbreviatedTokens(conversation.usage.total)}
-            <span className="text-faint">
-              ({t("agent.turns", { count: conversation.usage.turns })})
-            </span>
-          </span>
-        ) : null}
-      </header>
-
       {conversation.turns.map((dto) => {
         const turn = mapJob(dto, repoName, dto.id === tracedId ? steps : []);
         const meta = statusMeta(turn.status, t("agent.running"));

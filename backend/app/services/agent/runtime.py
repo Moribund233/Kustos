@@ -61,7 +61,22 @@ class RunStatus:
 
 
 class MaxStepsExceeded(RuntimeError):
-    """超过最大模型调用步数"""
+    """超过最大模型调用步数；携带已耗 token，供失败路径结算成本。"""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        tokens_used: int = 0,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+        cached_tokens: int = 0,
+    ) -> None:
+        super().__init__(message)
+        self.tokens_used = tokens_used
+        self.prompt_tokens = prompt_tokens
+        self.completion_tokens = completion_tokens
+        self.cached_tokens = cached_tokens
 
 
 @dataclass
@@ -389,7 +404,13 @@ class AgentRuntime:
                     continue
 
             if model_calls >= self.max_steps:
-                raise MaxStepsExceeded(f"Agent 超过最大步数 {self.max_steps}")
+                raise MaxStepsExceeded(
+                    f"Agent 超过最大步数 {self.max_steps}",
+                    tokens_used=tokens_used,
+                    prompt_tokens=prompt_total,
+                    completion_tokens=completion_total,
+                    cached_tokens=cached_total,
+                )
             model_calls += 1
             tools_spec = openai_tools(allow_write=allow_write)
             extra = {}

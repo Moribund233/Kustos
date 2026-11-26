@@ -669,6 +669,25 @@ class AgentService:
             except Exception as exc:  # noqa: BLE001 — 失败落库，供前端展示
                 logger.warning("Agent 作业 %s 失败: %s", job_id, exc)
                 message = f"{type(exc).__name__}: {exc}"[:2000]
+                # 步数上限等主动截断会带出已耗 token：失败也要结算，否则底部统计为空
+                used = (
+                    getattr(exc, "tokens_used", 0),
+                    getattr(exc, "prompt_tokens", 0),
+                    getattr(exc, "completion_tokens", 0),
+                    getattr(exc, "cached_tokens", 0),
+                )
+                if any(used):
+                    await db.execute(
+                        update(AgentJob)
+                        .where(AgentJob.id == job_id)
+                        .values(
+                            tokens_used=AgentJob.tokens_used + used[0],
+                            prompt_tokens=AgentJob.prompt_tokens + used[1],
+                            completion_tokens=AgentJob.completion_tokens + used[2],
+                            cached_tokens=AgentJob.cached_tokens + used[3],
+                        )
+                    )
+                    await db.commit()
                 await on_step("error", None, message, None)
                 claimed = await self._cas_status(
                     db, job_id, from_status=STATUS_RUNNING, to_status=STATUS_FAILED,
