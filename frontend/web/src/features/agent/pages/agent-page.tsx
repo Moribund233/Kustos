@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   BarChart3,
   Bot,
+  Brain,
   Check,
   FileDiff,
   FileText,
@@ -47,7 +48,12 @@ import {
   usageShares,
   type SessionUsage,
 } from "@/features/agent/lib/session-usage";
-import type { AgentRun, RunStatus, RunStep, ToolStep } from "@/features/agent/types";
+import { agentStepsKey, argRows, mapSteps, type AgentStepDto } from "@/features/agent/lib/trace";
+import {
+  useAgentStepStream,
+  type AgentDeltas,
+} from "@/features/agent/lib/use-agent-step-stream";
+import type { AgentRun, RunStatus, RunStep } from "@/features/agent/types";
 import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import i18n from "@/lib/i18n";
@@ -94,15 +100,6 @@ interface AgentJobDto {
   started_at: string | null;
   finished_at: string | null;
   created_at: string | null;
-}
-
-/** 步骤 DTO（agent_controller._step_dict；data 是 JSON 原文字符串）。 */
-interface AgentStepDto {
-  seq: number;
-  type: string;
-  name: string | null;
-  content: string | null;
-  data: string | null;
 }
 
 /** 会话视图：同一 AgentSession 下的多轮作业，按时间正序。 */
@@ -216,75 +213,6 @@ function mapStatus(status: string): RunStatus {
     default:
       return "failed";
   }
-}
-
-/** JSON 参数对象 → 键值对行；长值截断，避免撑爆 well 块。 */
-function argRows(raw: unknown): [string, string][] {
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    return Object.entries(raw).map(([key, value]): [string, string] => {
-      const text = typeof value === "string" ? value : JSON.stringify(value);
-      return [key, text.length > 160 ? `${text.slice(0, 160)}…` : text];
-    });
-  }
-  return raw == null ? [] : [["args", String(raw)]];
-}
-
-function parseData(data: string | null): unknown {
-  if (!data) return null;
-  try {
-    return JSON.parse(data);
-  } catch {
-    return data;
-  }
-}
-
-/** 工具结果摘要：错误直出，其余压成单行预览。 */
-function resultSummary(data: unknown): string {
-  if (data && typeof data === "object" && !Array.isArray(data) && "error" in data) {
-    return String((data as { error: unknown }).error);
-  }
-  const text = typeof data === "string" ? data : JSON.stringify(data) ?? "";
-  return text.length > 60 ? `${text.slice(0, 60)}…` : text;
-}
-
-/** 后端步骤序列 → 页面轨迹：tool_call 与紧随的同名 tool_result 合并为一步。 */
-function mapSteps(dtos: AgentStepDto[], jobStatus: string): RunStep[] {
-  const steps: RunStep[] = [];
-  for (const dto of dtos) {
-    if (dto.type === "user") continue; // 提问已是气泡本身
-    if (dto.type === "tool_call") {
-      steps.push({ type: "tool", name: dto.name ?? "tool", args: argRows(parseData(dto.data)), result: "" });
-    } else if (dto.type === "tool_result") {
-      // 拒绝路径不产生 tool_call，单独落一条备注；批准路径补到对应调用步上
-      const call = [...steps]
-        .reverse()
-        .find((step): step is ToolStep => step.type === "tool" && step.name === dto.name && !step.result);
-      const summary = i18n.t("agent.toolResultSummary", {
-        name: dto.name ?? i18n.t("agent.toolFallback"),
-        summary: resultSummary(parseData(dto.data)),
-      });
-      if (call) call.result = resultSummary(parseData(dto.data));
-      else steps.push({ type: "note", content: summary });
-    } else if (dto.type === "approval_required") {
-      // 仅作业仍挂起时渲染成待审批步；已决策后由后续 tool_result 讲述
-      if (jobStatus === "awaiting_approval") {
-        const data = parseData(dto.data);
-        const args = data && typeof data === "object" && "arguments" in data ? (data as { arguments: unknown }).arguments : data;
-        steps.push({
-          type: "tool",
-          name: dto.name ?? i18n.t("agent.writeTool"),
-          args: argRows(args),
-          result: i18n.t("agent.statusAwaitingApproval"),
-          pending: true,
-        });
-      }
-    } else if (dto.type === "assistant") {
-      steps.push({ type: "assistant", content: dto.content ?? "" });
-    } else if (dto.type === "error") {
-      steps.push({ type: "error", content: dto.content ?? i18n.t("agent.runFailed") });
-    }
-  }
-  return steps;
 }
 
 /** 相对时间：18 分钟前。 */
@@ -433,11 +361,18 @@ export function AgentPage() {
   const tracedJob = selected ? selected.awaiting ?? selected.latest : null;
 
   const stepsQuery = useApiQuery<AgentStepDto[]>({
-    queryKey: ["agent-job-steps", repo?.id ?? "", tracedJob?.id ?? ""],
+    queryKey: agentStepsKey(repo?.id ?? "", tracedJob?.id ?? ""),
     queryFn: () => fetchSteps(repo!.id, tracedJob!.id),
     enabled: !!repo && !!tracedJob,
     refetchInterval: () => (tracedJob && isActiveStatus(tracedJob.status) ? POLL_MS : false),
   });
+
+  // WS 事件即时写入同一份缓存；轮询仅为 Redis 不可用时的降级兜底
+  const deltas = useAgentStepStream(
+    repo?.id ?? "",
+    tracedJob?.id,
+    Boolean(tracedJob && isActiveStatus(tracedJob.status)),
+  );
 
   /** 会话列表与轨迹一起失效：一轮结束会同时改写左栏摘要与右侧轨迹。 */
   function invalidate() {
@@ -619,6 +554,7 @@ export function AgentPage() {
             repoName={repo.name}
             conversation={selected}
             steps={mapSteps(stepsQuery.data ?? [], tracedJob?.status ?? "")}
+            deltas={deltas}
             stepsLoading={stepsQuery.isPending && !!tracedJob}
             onApprove={(jobId) => decide.mutate({ jobId, decision: "approve" })}
             onReject={(jobId) => decide.mutate({ jobId, decision: "reject" })}
@@ -700,6 +636,7 @@ function ConversationThread({
   repoName,
   conversation,
   steps,
+  deltas,
   stepsLoading,
   onApprove,
   onReject,
@@ -711,6 +648,8 @@ function ConversationThread({
   conversation: Conversation | null;
   /** 当前这一轮（审批中或最新）的工具轨迹。 */
   steps: RunStep[];
+  /** 尚未定稿的流式增量（思考/正文）。 */
+  deltas: AgentDeltas;
   stepsLoading: boolean;
   onApprove: (jobId: string) => void;
   onReject: (jobId: string) => void;
@@ -821,12 +760,25 @@ function ConversationThread({
               </p>
             ) : null}
 
+            {/* 尚未定稿的思考增量：WS 逐段到达，打字机光标持续闪动 */}
+            {deltas.reasoning ? (
+              <div className="border-edge-1 bg-ink-950/60 mt-2 rounded-md border px-3 py-2">
+                <span className="text-faint text-2xs font-semibold tracking-[0.13em] uppercase">
+                  {t("agent.reasoningTrace")}
+                </span>
+                <p className="text-muted mt-1 text-xs leading-[1.6] whitespace-pre-wrap">
+                  {deltas.reasoning}
+                  <span aria-hidden="true" className="bg-amber animate-caret-blink ml-0.5 inline-block h-[12px] w-[6px] align-middle" />
+                </p>
+              </div>
+            ) : null}
+
             {/* 回答 / 失败原因 */}
-            {turn.answer ? (
+            {turn.answer || deltas.answer ? (
               <div className="border-amber/[0.18] bg-amber/[0.045] mt-2.5 rounded-[10px] border px-3.5 py-3">
                 <div className="mb-1.5 flex items-center gap-[7px]">
                   <span className="text-amber text-2xs font-semibold tracking-[0.13em] uppercase">{t("agent.answer")}</span>
-                  {turn.streaming ? (
+                  {turn.streaming || deltas.answer ? (
                     <span className="text-amber inline-flex items-center gap-1.5 text-2xs">
                       <Lamp tone="warn" live />
                       {t("agent.streaming")}
@@ -844,8 +796,8 @@ function ConversationThread({
                     </button>
                   ) : null}
                 </div>
-                <Markdown content={turn.answer} />
-                {turn.streaming ? (
+                <Markdown content={turn.answer || deltas.answer} />
+                {turn.streaming || deltas.answer ? (
                   <span aria-hidden="true" className="bg-amber animate-caret-blink ml-0.5 inline-block h-[13px] w-[6px] align-middle" />
                 ) : null}
               </div>
@@ -989,13 +941,38 @@ function StepRow({ step }: { step: RunStep }) {
             <span className="text-faint ml-auto font-mono text-2xs">{step.result}</span>
           </div>
           <div className="border-edge-1 bg-ink-950/60 mt-1.5 rounded-md border px-2.5 py-1.5 font-mono text-2xs leading-[1.6] shadow-[inset_0_1px_6px_rgba(0,0,0,0.28)]">
-            {step.args.map(([key, value]) => (
-              <div key={key} className="grid grid-cols-[64px_minmax(0,1fr)] gap-2 py-px">
-                <span className="text-faint">{key}</span>
-                <span className="text-bone-2 overflow-wrap-anywhere">{value}</span>
-              </div>
-            ))}
+            {step.args.length ? (
+              step.args.map(([key, value]) => (
+                <div key={key} className="grid grid-cols-[64px_minmax(0,1fr)] gap-2 py-px">
+                  <span className="text-faint">{key}</span>
+                  <span className="text-bone-2 overflow-wrap-anywhere">{value || "—"}</span>
+                </div>
+              ))
+            ) : (
+              <span className="text-faint">{i18n.t("agent.noArgs")}</span>
+            )}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (step.type === "reasoning") {
+    return (
+      <div className="relative grid grid-cols-[28px_minmax(0,1fr)] gap-2.5 py-[7px]">
+        <span
+          aria-hidden="true"
+          className="border-edge-2 bg-ink-850 text-muted-2 relative z-[1] grid size-[27px] place-items-center rounded-full border"
+        >
+          <Brain className="size-3" />
+        </span>
+        <div className="min-w-0 pt-0.5">
+          <span className="text-faint text-2xs font-semibold tracking-[0.13em] uppercase">
+            {t("agent.reasoningTrace")}
+          </span>
+          <p className="reasoning-reveal text-muted border-edge-1 bg-ink-850/40 mt-1.5 max-w-[min(74ch,580px)] rounded-md border px-3 py-2 text-xs leading-[1.6] whitespace-pre-wrap">
+            {step.content}
+          </p>
         </div>
       </div>
     );

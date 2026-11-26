@@ -41,10 +41,11 @@ class ToolCallRequest:
 
 @dataclass
 class ModelReply:
-    """模型一次回复（可能含文本与/或工具调用）"""
+    """模型一次回复（可能含思考过程、正文与/或工具调用）"""
     content: Optional[str]
     tool_calls: List[ToolCallRequest] = field(default_factory=list)
     usage: Optional[Dict[str, Any]] = None
+    reasoning: Optional[str] = None
 
 
 class ModelProvider(Protocol):
@@ -57,6 +58,7 @@ class ModelProvider(Protocol):
         tools: List[Dict[str, Any]],
         *,
         on_delta: Optional[Callable[[str], Awaitable[None]]] = None,
+        on_reasoning_delta: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> ModelReply:
         ...
 
@@ -76,13 +78,21 @@ def _parse_tool_args(raw: Any) -> Dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {"_raw": parsed}
 
 
+def _parse_reasoning(raw: Any) -> Optional[str]:
+    """思考内容归一为文本；不同厂商的 reasoning 字段形态不一致。"""
+    if raw is None:
+        return None
+    text = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
+    return text or None
+
+
 class NotConfiguredProvider:
     """占位 provider：任何调用都显式失败（不静默）"""
     name = "none"
     model = ""
 
     async def complete(
-        self, messages, tools, *, on_delta=None
+        self, messages, tools, *, on_delta=None, on_reasoning_delta=None
     ) -> ModelReply:  # noqa: ANN001
         raise ProviderNotConfigured(NOT_CONFIGURED_MSG)
 
@@ -162,7 +172,10 @@ class OpenAICompatProvider:
                 )
             )
         return ModelReply(
-            content=message.get("content"), tool_calls=tool_calls, usage=data.get("usage")
+            content=message.get("content"),
+            tool_calls=tool_calls,
+            usage=data.get("usage"),
+            reasoning=_parse_reasoning(message.get("reasoning_content") or message.get("reasoning")),
         )
 
     async def _post_json(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -177,6 +190,7 @@ class OpenAICompatProvider:
         self,
         payload: Dict[str, Any],
         on_delta: Callable[[str], Awaitable[None]],
+        on_reasoning_delta: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> ModelReply:
         """SSE 流式请求：逐 delta 回调，结束归并为 ModelReply。
 
@@ -184,6 +198,7 @@ class OpenAICompatProvider:
         （不发 ``data:`` 行时按 JSON 解析）；4xx/5xx 先读错误体再抛出。
         """
         content_parts: List[str] = []
+        reasoning_parts: List[str] = []
         tool_acc: Dict[Any, Dict[str, Any]] = {}
         usage: Optional[Dict[str, Any]] = None
         saw_sse = False
@@ -222,6 +237,13 @@ class OpenAICompatProvider:
                         if text:
                             content_parts.append(text)
                             await on_delta(text)
+                        reasoning = _parse_reasoning(
+                            delta.get("reasoning_content") or delta.get("reasoning")
+                        )
+                        if reasoning:
+                            reasoning_parts.append(reasoning)
+                            if on_reasoning_delta is not None:
+                                await on_reasoning_delta(reasoning)
                         for tc in delta.get("tool_calls") or []:
                             idx = tc.get("index", 0)
                             acc = tool_acc.setdefault(
@@ -251,6 +273,7 @@ class OpenAICompatProvider:
             content="".join(content_parts) or None,
             tool_calls=tool_calls,
             usage=usage,
+            reasoning="".join(reasoning_parts) or None,
         )
 
     async def complete(
@@ -259,6 +282,7 @@ class OpenAICompatProvider:
         tools: List[Dict[str, Any]],
         *,
         on_delta: Optional[Callable[[str], Awaitable[None]]] = None,
+        on_reasoning_delta: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> ModelReply:
         """请求模型。``on_delta`` 给定时走 SSE 流式并逐段回调。
 
@@ -281,6 +305,7 @@ class OpenAICompatProvider:
                         messages, tools, stream=True, include_usage=include_usage
                     ),
                     wrapped,
+                    on_reasoning_delta,
                 )
             except Exception as exc:  # noqa: BLE001 — 一律降级，最终由非流式定成败
                 if emitted["n"]:

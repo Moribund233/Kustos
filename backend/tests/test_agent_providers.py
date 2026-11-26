@@ -58,6 +58,53 @@ class TestOpenAICompatProvider:
             assert reply.tool_calls == []
 
 
+    @pytest.mark.asyncio
+    async def test_parses_reasoning_content(self):
+        with respx.mock() as mock:
+            mock.post("https://api.test/v1/chat/completions").mock(
+                return_value=httpx.Response(200, json={
+                    "choices": [{"message": {
+                        "content": "答案", "reasoning_content": "先看文件",
+                    }}]
+                })
+            )
+            provider = OpenAICompatProvider(api_key="k", base_url="https://api.test/v1", model="m")
+            reply = await provider.complete([{"role": "user", "content": "q"}], [])
+        assert reply.reasoning == "先看文件"
+        assert reply.content == "答案"
+
+    @pytest.mark.asyncio
+    async def test_parses_reasoning_from_sse(self):
+        lines = [
+            'data: {"choices":[{"delta":{"reasoning_content":"先看"}}]}',
+            'data: {"choices":[{"delta":{"reasoning_content":"文件"}}]}',
+            'data: {"choices":[{"delta":{"content":"答案"}}]}',
+            "data: [DONE]",
+        ]
+        with respx.mock() as mock:
+            mock.post("https://api.test/v1/chat/completions").mock(
+                return_value=httpx.Response(200, text="\n\n".join(lines) + "\n\n")
+            )
+            provider = OpenAICompatProvider(api_key="k", base_url="https://api.test/v1", model="m")
+            deltas = []
+            reasoning_deltas = []
+
+            async def on_delta(text):
+                deltas.append(text)
+
+            async def on_reasoning_delta(text):
+                reasoning_deltas.append(text)
+
+            reply = await provider.complete(
+                [{"role": "user", "content": "q"}], [],
+                on_delta=on_delta, on_reasoning_delta=on_reasoning_delta,
+            )
+        assert reply.reasoning == "先看文件"
+        assert reply.content == "答案"
+        assert deltas == ["答案"]
+        assert reasoning_deltas == ["先看", "文件"]
+
+
 class TestProviderFactory:
     def test_no_key_returns_not_configured(self, monkeypatch):
         from app.core.config_store import invalidate_secret_cache, update_sections

@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 # ---- 步骤类型（落 agent_steps.type，供 UI 分流与审计）----
 STEP_USER = "user"
 STEP_ASSISTANT = "assistant"
+STEP_REASONING = "reasoning"
 STEP_TOOL_CALL = "tool_call"
 STEP_TOOL_RESULT = "tool_result"
 STEP_ERROR = "error"
@@ -132,6 +133,16 @@ def _supports_on_delta(provider: ModelProvider) -> bool:
 
     try:
         return "on_delta" in inspect.signature(provider.complete).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _supports_reasoning_delta(provider: ModelProvider) -> bool:
+    """provider 是否接受 ``on_reasoning_delta``（旧签名 provider 不支持思考增量）"""
+    import inspect
+
+    try:
+        return "on_reasoning_delta" in inspect.signature(provider.complete).parameters
     except (TypeError, ValueError):
         return False
 
@@ -240,6 +251,7 @@ class AgentRuntime:
         approvals: Optional[Dict[str, str]] = None,
         is_cancelled: Optional[CancelCheck] = None,
         on_delta: Optional[DeltaCallback] = None,
+        on_reasoning_delta: Optional[DeltaCallback] = None,
         session_context: Optional[str] = None,
         token_budget: Optional[int] = None,
     ) -> RunOutcome:
@@ -252,8 +264,8 @@ class AgentRuntime:
             history: 恢复执行时的完整消息列表（原样前置，省去反推）
             approvals: ``{tool_call_id: "approved"|"rejected"}``，来自审批端点
             is_cancelled: 取消感知回调
-            on_delta: 模型输出增量回调（provider 支持流式时逐段调用，
-                供频道打字机效果；不支持则静默忽略）
+            on_delta: 模型正文增量回调（provider 支持流式时逐段调用）
+            on_reasoning_delta: 思考增量回调；不支持则静默忽略
             session_context: 会话记忆摘要，仅首轮（无 ``history``）并入 system 消息
             token_budget: 本轮允许消耗的 token 上限（None=不限）；达上限返回
                 :data:`RunStatus.BUDGET_EXCEEDED` 并附已得结论，而非继续调用
@@ -380,17 +392,22 @@ class AgentRuntime:
                 raise MaxStepsExceeded(f"Agent 超过最大步数 {self.max_steps}")
             model_calls += 1
             tools_spec = openai_tools(allow_write=allow_write)
+            extra = {}
+            if on_reasoning_delta is not None and _supports_reasoning_delta(self.provider):
+                extra["on_reasoning_delta"] = on_reasoning_delta
             if can_stream:
                 reply = await self.provider.complete(
-                    messages, tools_spec, on_delta=on_delta
+                    messages, tools_spec, on_delta=on_delta, **extra
                 )
             else:
-                reply = await self.provider.complete(messages, tools_spec)
+                reply = await self.provider.complete(messages, tools_spec, **extra)
             tokens_used += _usage_tokens(reply.usage)
             p, c, ca = _usage_breakdown(reply.usage)
             prompt_total += p
             completion_total += c
             cached_total += ca
+            if reply.reasoning:
+                await _notify(on_step, STEP_REASONING, None, reply.reasoning, None)
             if reply.content:
                 # 记录最近一次模型正文：预算降级时作为「已有结论」返回
                 last_answer = reply.content

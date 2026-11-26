@@ -431,6 +431,8 @@ export default {
     threadAria: "Agent conversation",
     running: "Running",
     toolTrace: "Tool trace",
+    reasoningTrace: "Reasoning",
+    noArgs: "No arguments",
     approveWrite: "Approve write",
     reject: "Reject",
     awaitingApproval: "This step needs your confirmation",

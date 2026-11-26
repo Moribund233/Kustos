@@ -579,6 +579,16 @@ class AgentService:
             # 每个 SSE delta 一次广播会打爆 realtime bus，攒批再发；
             # 每个步骤广播前强制 flush，保证「增量 → 步骤」边界有序。
             delta_buf = {"text": "", "ts": 0.0}
+            # 用户级增量：Agent 页据此打字机显示；与房间增量分开攒批
+            user_buf = {"reasoning": "", "answer": "", "ts": 0.0}
+
+            async def _flush_user() -> None:
+                for kind in ("reasoning", "answer"):
+                    text = user_buf[kind]
+                    if text:
+                        user_buf[kind] = ""
+                        await _stream_agent_delta(job, kind, text)
+                user_buf["ts"] = time.monotonic()
 
             async def _flush_delta() -> None:
                 if source_room_id is None or not delta_buf["text"]:
@@ -589,12 +599,27 @@ class AgentService:
                 await _stream_room_delta(job_id, source_room_id, text)
 
             async def on_delta(delta: str) -> None:
-                if source_room_id is None or not delta:
+                if not delta:
+                    return
+                user_buf["answer"] += delta
+                now = time.monotonic()
+                total = len(user_buf["reasoning"]) + len(user_buf["answer"])
+                if total >= 400 or now - user_buf["ts"] >= 0.15:
+                    await _flush_user()
+                if source_room_id is None:
                     return
                 delta_buf["text"] += delta
-                now = time.monotonic()
                 if len(delta_buf["text"]) >= 400 or now - delta_buf["ts"] >= 0.15:
                     await _flush_delta()
+
+            async def on_reasoning_delta(delta: str) -> None:
+                if not delta:
+                    return
+                user_buf["reasoning"] += delta
+                now = time.monotonic()
+                total = len(user_buf["reasoning"]) + len(user_buf["answer"])
+                if total >= 400 or now - user_buf["ts"] >= 0.15:
+                    await _flush_user()
 
             async def on_step(step_type, name=None, content=None, data=None):
                 # 独立短会话：避免把执行器内存里过期的 job.status 一并 flush（旧 bug）
@@ -616,6 +641,7 @@ class AgentService:
                         .values(step_count=seq["value"])
                     )
                 await _flush_delta()
+                await _flush_user()
                 await _stream_step(job, seq["value"], step_type, name, content, data)
                 if source_room_id is not None:
                     await _stream_room_step(
@@ -636,6 +662,7 @@ class AgentService:
                     approvals=_load_approvals(job),
                     is_cancelled=lambda: self._is_cancelled(job_id),
                     on_delta=on_delta,
+                    on_reasoning_delta=on_reasoning_delta,
                     session_context=session_summary,
                     token_budget=remaining_budget,
                 )
@@ -1117,6 +1144,24 @@ async def _stream_step(
         )
     except Exception as exc:  # noqa: BLE001 — 推送失败不阻塞作业
         logger.debug("agent step 推送失败: %s", exc)
+
+
+async def _stream_agent_delta(job: AgentJob, kind: str, delta: str) -> None:
+    """向作业所属用户推增量（思考/正文），供 Agent 页打字机显示（best-effort）"""
+    try:
+        from app.utils.ws_manager import manager as websocket_manager
+
+        await websocket_manager.send_to_user(
+            job.user_id,
+            {
+                "type": "agent_delta",
+                "job_id": str(job.id),
+                "kind": kind,
+                "delta": delta,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001 — 推送失败不阻塞作业
+        logger.debug("agent delta 推送失败: %s", exc)
 
 
 async def _stream_room_step(

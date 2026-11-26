@@ -21,7 +21,7 @@ export interface ToolStep {
 
 /** 非工具步：助手结论、失败原因或状态备注（页面负责渲染）。 */
 export interface TextStep {
-  type: "assistant" | "error" | "note";
+  type: "assistant" | "reasoning" | "error" | "note";
   content: string;
 }
 

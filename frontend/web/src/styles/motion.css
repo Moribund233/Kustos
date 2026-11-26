@@ -38,6 +38,20 @@
   }
 }
 
+/* 思考过程首次出现时逐段显现（steps 让揭示有打字机的硬切换感）。 */
+@keyframes reasoning-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.reasoning-reveal {
+  animation: reasoning-reveal 1.1s steps(48, end) both;
+}
+
 /* 骨架屏微光扫过。 */
 @keyframes skeleton-sheen {
   from {

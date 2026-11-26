@@ -431,6 +431,8 @@ export default {
     threadAria: "Agent 对话",
     running: "执行中",
     toolTrace: "工具轨迹",
+    reasoningTrace: "思考过程",
+    noArgs: "无参数",
     approveWrite: "批准写入",
     reject: "拒绝",
     awaitingApproval: "这一步需要你确认",
