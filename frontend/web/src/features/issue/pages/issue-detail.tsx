@@ -7,6 +7,7 @@ import { SkeletonText } from "@/components/kit/skeletons";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SectionHead, StatusPill, ToneAvatar } from "@/components/kit/kit";
+import { ErrorState } from "@/components/kit/error-state";
 import { toPerson } from "@/features/issue/api";
 import type { Issue, IssueComment } from "@/features/issue/types";
 import { Markdown } from "@/lib/markdown/markdown";
@@ -85,17 +86,7 @@ export function IssueDetail({
   }
 
   if (error) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center">
-        <p className="text-bone-2 text-base font-medium">{t("issue.detailLoadFailed")}</p>
-        <p className="text-muted-2 text-xs">{error}</p>
-        {onRetry ? (
-          <Button size="sm" variant="secondary" onClick={onRetry}>
-            {t("common.retry")}
-          </Button>
-        ) : null}
-      </div>
-    );
+    return <ErrorState title={t("issue.detailLoadFailed")} message={error} onRetry={onRetry} className="flex-1" />;
   }
 
   const closed = issue.status === "closed";

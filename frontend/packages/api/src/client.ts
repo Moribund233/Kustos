@@ -152,6 +152,14 @@ export function refreshSession(): Promise<boolean> {
  * 注意 openapi 客户端调用的是 `fetch(request)`（单个 Request 对象），因此必须
  * 继承 Request 自带的头，重建 Headers 会把原有的 Content-Type 一起丢掉。
  */
+/**
+ * 普通请求的最大等待时间。后端假死（端口在听但不回包）时 fetch 会永远 pending，
+ * 页面只能停在骨架屏；这里给一个兜底截止点，超时交给上层错误态处理。
+ * 长任务端点单独豁免——它们本来就允许跑几分钟。
+ */
+const REQUEST_TIMEOUT_MS = 20_000;
+const LONG_REQUEST_PATHS = ["/api/v1/lfs/", "/api/v1/search/", "/api/v1/app/"];
+
 function withHeaders(input: RequestInfo | URL, init: RequestInit | undefined): RequestInit {
   const request = input instanceof Request ? input : null;
   const headers = new Headers(request?.headers);
@@ -165,7 +173,14 @@ function withHeaders(input: RequestInfo | URL, init: RequestInit | undefined): R
   if (method !== "GET" && method !== "HEAD" && hasBody && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  return { ...init, headers };
+
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const signal = init?.signal ?? request?.signal;
+  const withTimeout =
+    !signal && !LONG_REQUEST_PATHS.some((path) => url.includes(path))
+      ? { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
+      : {};
+  return { ...init, ...withTimeout, headers };
 }
 
 /** 带认证的 fetch：注入 Bearer；401 时刷新一次并重试原请求，刷新失败广播会话失效。 */

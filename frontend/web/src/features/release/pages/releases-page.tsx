@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { MarkdownEditor } from "@/components/editor/markdown-editor";
 import { Chip, Lamp } from "@/components/kit/kit";
+import { ErrorState } from "@/components/kit/error-state";
 import { SkeletonText } from "@/components/kit/skeletons";
 import { RepoTabs } from "@/components/layout/repo-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -287,13 +288,11 @@ export function ReleasesPage() {
         </div>
 
         {listQuery.isError ? (
-          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-            <p className="text-bone-2 text-sm font-medium">{t("release.loadFailed")}</p>
-            <p className="text-muted-2 text-xs">{listQuery.error?.message}</p>
-            <Button size="sm" variant="secondary" onClick={() => void listQuery.refetch()}>
-              {t("common.retry")}
-            </Button>
-          </div>
+          <ErrorState
+            title={t("release.loadFailed")}
+            message={listQuery.error?.message}
+            onRetry={() => void listQuery.refetch()}
+          />
         ) : listQuery.isLoading ? (
           <ReleaseRowsSkeleton />
         ) : releases.length === 0 ? (

@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Chip, Lamp, RailBlock, Stage, StatusPill, ToneAvatar, type DockTab } from "@/components/kit/kit";
+import { ErrorState } from "@/components/kit/error-state";
 import {
   closeIssue,
   createIssue,
@@ -400,13 +401,12 @@ export function IssuesPage() {
           {/* 列表：按优先级分带 */}
           <div className="min-h-0 flex-1 overflow-y-auto">
             {listQuery.isError ? (
-              <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-                <p className="text-bone-2 text-sm font-medium">{t("issue.listLoadFailed")}</p>
-                <p className="text-muted-2 text-xs">{listQuery.error?.message}</p>
-                <Button size="sm" variant="secondary" onClick={() => listQuery.refetch()}>
-                  {t("common.retry")}
-                </Button>
-              </div>
+              <ErrorState
+                title={t("issue.listLoadFailed")}
+                message={listQuery.error?.message}
+                onRetry={() => void listQuery.refetch()}
+                className="py-8"
+              />
             ) : listQuery.isLoading ? (
               <IssueListSkeleton />
             ) : items.length ? (
