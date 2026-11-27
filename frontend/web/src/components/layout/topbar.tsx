@@ -271,7 +271,7 @@ export function Topbar() {
               {t("nav.newRepository")}
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link to={repoSegmentHref(repoBase, "issues")}>
+              <Link to={{ pathname: repoSegmentHref(repoBase, "issues"), search: "?new=1" }}>
                 <Zap className="text-muted-2 size-[14px]" aria-hidden="true" />
                 {t("nav.newIssue")}
               </Link>

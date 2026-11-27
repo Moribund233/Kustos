@@ -457,7 +457,10 @@ export default {
     newHintI: "标题必填；描述支持 Markdown，可多选标签。",
     titleLabel: "标题",
     descPlaceholder: "描述（Markdown）…",
+    descriptionHint: "支持 Markdown，可插入仓库文件与代码行链接。",
     chooseLabelsAria: "选择标签",
+    toggleList: "显示 / 隐藏 Issue 列表",
+    closeList: "关闭 Issue 列表",
     editTitle: "编辑 Issue #{{id}}",
     editHint: "修改标题、描述、优先级、指派人与标签。",
     priorityAria: "优先级",
@@ -1454,6 +1457,7 @@ export default {
     tagName: "标签名",
     releaseTitle: "标题",
     notesPlaceholder: "发布说明（Markdown）…",
+    descriptionHint: "支持 Markdown，可插入仓库文件与代码行链接。",
   },
   login: {
     brandTagline: "自托管 GIT 远程服务",

@@ -1,11 +1,11 @@
-import { ChevronLeft, ChevronRight, Plus, Search, SlidersHorizontal, Tag } from "lucide-react";
+import { ChevronLeft, ChevronRight, List, Search, SlidersHorizontal, Tag } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
-import { MarkdownEditor } from "@/components/editor/markdown-editor";
+import { MarkdownComposer } from "@/components/editor/markdown-composer";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -40,7 +40,6 @@ import { IssueLabel } from "@/features/issue/components/issue-label";
 import type { Issue, Person } from "@/features/issue/types";
 import { IssueDetail } from "@/features/issue/pages/issue-detail";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
-import { useAuthStore } from "@/stores/auth-store";
 import { useRepoStore } from "@/stores/repo-store";
 import { isHashNumber, shortHash } from "@/lib/hash";
 import i18n from "@/lib/i18n";
@@ -102,14 +101,14 @@ function PersonAvatar({ person, size = "sm" }: { person: Person | null; size?: "
 export function IssuesPage() {
   const { t } = useTranslation();
   const repo = useRepoStore((state) => state.current);
-  const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [statusFilter, setStatusFilter] = useState<"open" | "closed">("open");
   const [labelFilter, setLabelFilter] = useState("");
   const [page, setPage] = useState(1);
-  const [createOpen, setCreateOpen] = useState(false);
+  /** 左栏默认隐藏，点击页头的编号按钮才滑出；详情占满画布宽度。 */
+  const [listOpen, setListOpen] = useState(false);
   /** 正在编辑的 Issue；null 表示弹窗关闭。 */
   const [editTarget, setEditTarget] = useState<Issue | null>(null);
   /** 输入框原文；防抖后再进查询，避免每敲一个字打一次接口。 */
@@ -120,6 +119,15 @@ export function IssuesPage() {
   // 选中项由 ?issue=<编号> 驱动；无效或缺失时列表自愈回落到首条
   const fromUrl = searchParams.get("issue") ?? "";
   const selectedNumber = isHashNumber(fromUrl) ? fromUrl : null;
+
+  // 新建弹窗跟着 URL 走：顶栏「新建 → 新建 Issue」用 ?new=1 直接打开
+  const createOpen = searchParams.get("new") === "1";
+  const setCreateOpen = (open: boolean) => {
+    const next = new URLSearchParams(searchParams);
+    if (open) next.set("new", "1");
+    else next.delete("new");
+    setSearchParams(next, { replace: true });
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(keyword.trim()), 300);
@@ -165,12 +173,6 @@ export function IssuesPage() {
     queryKey: ["issues", repoId, "count", "closed"],
     enabled: !!repoId,
     queryFn: () => fetchIssueTotal(repoId, { status: "closed" }),
-  });
-
-  const assignedCountQuery = useApiQuery<number>({
-    queryKey: ["issues", repoId, "count", "assigned"],
-    enabled: !!repoId && !!user,
-    queryFn: () => fetchIssueTotal(repoId, { status: "open", assignee: user?.id }),
   });
 
   const items = useMemo(() => listQuery.data?.items ?? [], [listQuery.data]);
@@ -284,57 +286,31 @@ export function IssuesPage() {
 
   const openCount = openCountQuery.data ?? 0;
   const closedCount = closedCountQuery.data ?? 0;
-  const assignedCount = assignedCountQuery.data ?? 0;
 
   return (
-    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
-      {/* 页头 */}
-      <header className="mb-[22px] flex items-end justify-between gap-8">
-        <div className="min-w-0">
-          <p className="text-faint text-xs font-semibold tracking-[0.16em] uppercase">{repo.name}</p>
-          <h1 className="font-display text-bone mt-1.5 text-[clamp(1.7rem,2.6vw,2.3rem)] font-medium tracking-[-0.028em] leading-none">
-            {t("issue.title")}
-          </h1>
-          <p className="text-muted-2 mt-2 flex flex-wrap items-center gap-[7px] text-xs">
-            <span>
-              <strong className="text-bone-2 font-mono text-xs font-medium">
-                {openCountQuery.isPending ? <Skeleton className="inline-block h-2.5 w-4 align-middle" /> : openCount}
-              </strong>{" "}
-              {t("issue.openCountLabel")}
-            </span>
-            <span className="text-faint">·</span>
-            <span>
-              <strong className="text-bone-2 font-mono text-xs font-medium">
-                {closedCountQuery.isPending ? <Skeleton className="inline-block h-2.5 w-4 align-middle" /> : closedCount}
-              </strong>{" "}
-              {t("issue.closed")}
-            </span>
-            <span className="text-faint">·</span>
-            <span className="border-amber/30 bg-amber/10 text-amber-2 inline-flex h-[19px] items-center rounded-full border px-[7px] text-2xs font-medium">
-              {assignedCountQuery.isPending ? (
-                <Skeleton className="h-2 w-16" />
-              ) : (
-                t("issue.assignedCount", { count: assignedCount })
-              )}
-            </span>
-          </p>
-        </div>
-        <div className="flex flex-none items-center gap-2.5 pb-1">
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus aria-hidden="true" />
-            {t("issue.newIssue")}
-          </Button>
-        </div>
-      </header>
-
+    <div className="mx-auto flex h-[calc(100dvh-56px)] w-full max-w-[1680px] flex-col px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-6">
       <Stage
         dock={panelDock()}
         panel={() => <IssuePanel issue={detailQuery.data ?? active} />}
-        className="mt-0"
+        className="flex min-h-0 flex-1 flex-col"
       >
-      {/* 画布：列表 + 详情 */}
-      <div className="border-edge-2 bg-ink-900/55 grid h-[calc(100vh-272px)] min-h-[540px] grid-cols-[392px_minmax(0,1fr)] overflow-hidden rounded-[14px] border">
-        <aside aria-label={t("issue.listAria")} className="border-edge-1 bg-ink-950/55 flex min-h-0 min-w-0 flex-col overflow-hidden border-r">
+      {/* 画布：列表是可滑出的浮层，详情始终占满宽度 */}
+      <div className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] overflow-hidden">
+        {listOpen ? (
+          <button
+            type="button"
+            aria-label={t("issue.closeList")}
+            onClick={() => setListOpen(false)}
+            className="absolute inset-0 z-20 bg-black/45"
+          />
+        ) : null}
+        <aside
+          aria-label={t("issue.listAria")}
+          className={cn(
+            "border-edge-1 bg-ink-950/95 absolute inset-y-0 left-0 z-30 flex w-[392px] max-w-[86%] min-w-0 flex-col overflow-hidden border-r shadow-[0_18px_60px_rgba(0,0,0,0.55)] transition-transform duration-200",
+            listOpen ? "translate-x-0" : "pointer-events-none -translate-x-full",
+          )}
+        >
           {/* 筛选区 */}
           <div className="border-edge-2 flex flex-none flex-col gap-[9px] border-b p-3">
             <div className="border-edge-2 bg-ink-950/60 inline-flex rounded-md border p-0.5">
@@ -351,7 +327,7 @@ export function IssuesPage() {
                   {status === "open" ? t("issue.open") : t("issue.closed")}{" "}
                   <span className="font-mono text-2xs opacity-80">
                     {(status === "open" ? openCountQuery : closedCountQuery).isPending ? (
-                      <Skeleton className="inline-block h-2 w-3 align-middle" />
+                      <Skeleton as="span" className="inline-block h-2 w-3 align-middle" />
                     ) : status === "open" ? (
                       openCount
                     ) : (
@@ -427,7 +403,10 @@ export function IssuesPage() {
                         key={issue.id}
                         issue={issue}
                         active={issue.id === active?.id}
-                        onClick={() => setSearchParams({ issue: issue.id }, { replace: true })}
+                        onClick={() => {
+                          setSearchParams({ issue: issue.id }, { replace: true });
+                          setListOpen(false);
+                        }}
                       />
                     ))}
                   </section>
@@ -484,6 +463,19 @@ export function IssuesPage() {
           onEdit={setEditTarget}
           repoId={repo?.id}
           repoPath={repo?.path}
+          listToggle={
+            <button
+              type="button"
+              aria-label={t("issue.toggleList")}
+              title={t("issue.toggleList")}
+              aria-expanded={listOpen}
+              onClick={() => setListOpen((open) => !open)}
+              className="border-edge-2 bg-ink-850/60 text-muted-2 hover:border-edge-3 hover:text-bone inline-flex h-8 items-center gap-1.5 rounded-md border px-2 transition-colors"
+            >
+              <List className="size-[14px]" aria-hidden="true" />
+              <span className="text-bone-2 font-mono text-xs">#{active ? shortHash(active.id) : "—"}</span>
+            </button>
+          }
         />
       </div>
       </Stage>
@@ -493,6 +485,8 @@ export function IssuesPage() {
         onOpenChange={setCreateOpen}
         labels={labelsQuery.data ?? []}
         pending={createMutation.isPending}
+        repoId={repoId}
+        repoPath={repo?.path}
         onSubmit={(input) => createMutation.mutate(input)}
       />
 
@@ -505,6 +499,8 @@ export function IssuesPage() {
         labels={labelsQuery.data ?? []}
         members={membersQuery.data ?? []}
         pending={editMutation.isPending}
+        repoId={repoId}
+        repoPath={repo?.path}
         onSubmit={(input) => {
           if (!editTarget) return;
           editMutation.mutate({ issueNumber: editTarget.id, ...input });
@@ -691,12 +687,16 @@ function CreateIssueDialog({
   onOpenChange,
   labels,
   pending,
+  repoId,
+  repoPath,
   onSubmit,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   labels: ApiLabel[];
   pending: boolean;
+  repoId: string;
+  repoPath?: string;
   onSubmit: (input: { title: string; description: string; labelIds: string[] }) => void;
 }) {
   const { t } = useTranslation();
@@ -731,14 +731,18 @@ function CreateIssueDialog({
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={t("issue.titleLabel")} aria-label={t("issue.titleLabel")} />
-          <div className="border-edge-2 bg-ink-950/45 overflow-hidden rounded-md border">
-            <MarkdownEditor
-              value={description}
-              onChange={setDescription}
-              placeholder={t("issue.descPlaceholder")}
-              className="text-bone px-2.5 py-2 text-xs"
-            />
-          </div>
+          <MarkdownComposer
+            value={description}
+            onChange={setDescription}
+            onSubmit={submit}
+            placeholder={t("issue.descPlaceholder")}
+            sendLabel={t("common.create")}
+            hint={t("issue.descriptionHint")}
+            defaultExpanded
+            hideSubmit
+            repoId={repoId}
+            repoPath={repoPath}
+          />
           {labels.length ? (
             <div className="flex flex-wrap gap-1" aria-label={t("issue.chooseLabelsAria")}>
               {labels.map((label) => (
@@ -778,6 +782,8 @@ function EditIssueDialog({
   labels,
   members,
   pending,
+  repoId,
+  repoPath,
   onSubmit,
 }: {
   open: boolean;
@@ -786,6 +792,8 @@ function EditIssueDialog({
   labels: ApiLabel[];
   members: ApiRepoMember[];
   pending: boolean;
+  repoId: string;
+  repoPath?: string;
   onSubmit: (input: {
     title: string;
     description: string;
@@ -839,14 +847,18 @@ function EditIssueDialog({
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={t("issue.titleLabel")} aria-label={t("issue.titleLabel")} />
-          <div className="border-edge-2 bg-ink-950/45 overflow-hidden rounded-md border">
-            <MarkdownEditor
-              value={description}
-              onChange={setDescription}
-              placeholder={t("issue.descPlaceholder")}
-              className="text-bone px-2.5 py-2 text-xs"
-            />
-          </div>
+          <MarkdownComposer
+            value={description}
+            onChange={setDescription}
+            onSubmit={submit}
+            placeholder={t("issue.descPlaceholder")}
+            sendLabel={t("common.save")}
+            hint={t("issue.descriptionHint")}
+            defaultExpanded
+            hideSubmit
+            repoId={repoId}
+            repoPath={repoPath}
+          />
 
           <div className="flex flex-wrap items-center gap-1" aria-label={t("issue.priorityAria")}>
             <span className="text-faint mr-1 text-2xs font-semibold tracking-[0.12em] uppercase">{t("issue.priority")}</span>

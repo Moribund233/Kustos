@@ -457,7 +457,10 @@ export default {
     newHintI: "Title is required; the description supports Markdown and multiple labels.",
     titleLabel: "Title",
     descPlaceholder: "Description (Markdown)…",
+    descriptionHint: "Markdown supported; you can link repository files and lines.",
     chooseLabelsAria: "Choose labels",
+    toggleList: "Show / hide issue list",
+    closeList: "Close issue list",
     editTitle: "Edit issue #{{id}}",
     editHint: "Change the title, description, priority, assignee and labels.",
     priorityAria: "Priority",
@@ -1454,6 +1457,7 @@ export default {
     tagName: "Tag name",
     releaseTitle: "Title",
     notesPlaceholder: "Release notes (Markdown)…",
+    descriptionHint: "Markdown supported; you can link repository files and lines.",
   },
   login: {
     brandTagline: "SELF-HOSTED GIT REMOTE",

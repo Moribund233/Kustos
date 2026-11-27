@@ -1,5 +1,5 @@
 import { MoreHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { MarkdownComposer } from "@/components/editor/markdown-composer";
@@ -34,6 +34,8 @@ interface IssueDetailProps {
   /** 当前仓库：评论框据此提供代码行/文件链接。 */
   repoId?: string;
   repoPath?: string;
+  /** 列表开关，由页面注入；详情头部与 PR 页的切换按钮同位。 */
+  listToggle?: ReactNode;
 }
 
 /**
@@ -65,6 +67,7 @@ export function IssueDetail({
   onEdit,
   repoId,
   repoPath,
+  listToggle,
 }: IssueDetailProps) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState("");
@@ -100,12 +103,15 @@ export function IssueDetail({
   };
 
   return (
-    <div className="bg-[radial-gradient(620px_300px_at_90%_0%,rgba(242,174,91,0.04),transparent_70%)] min-h-0 flex-1 overflow-y-auto">
-      <div className="px-[26px] pt-[22px] pb-[30px]">
+    <div className="bg-[radial-gradient(620px_300px_at_90%_0%,rgba(242,174,91,0.04),transparent_70%)] flex min-h-0 flex-1 flex-col">
+      {/* 时间线独立滚动，评论框固定在底栏，不随内容一起漂走 */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex min-h-full flex-col px-[26px] pt-[22px] pb-[30px]">
         {/* 头部：状态眉题 + 标题 + 元信息 + 操作 */}
         <header className="flex items-start justify-between gap-5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-[7px]">
+              {listToggle}
               <StatusPill tone={closed ? "default" : "good"} lamp={!closed}>
                 {closed ? t("issue.closed") : t("issue.open")}
               </StatusPill>
@@ -155,9 +161,9 @@ export function IssueDetail({
         </div>
 
         {/* 活动：评论时间线 + 评论编辑器 */}
-        <section aria-label={t("issue.activity")} className="mt-[26px] border-edge-2 border-t pt-4">
+        <section aria-label={t("issue.activity")} className="mt-[26px] border-edge-2 flex min-h-[280px] flex-1 flex-col border-t pt-4">
           <SectionHead title={t("issue.timeline")} count={timeline.length} className="border-b-0 pb-1" />
-          <div>
+          <div className="flex-1">
             {timeline.length ? (
               timeline.map((comment, index) => (
                 <article
@@ -205,22 +211,26 @@ export function IssueDetail({
             )}
           </div>
 
-          {/* 评论编辑器：与聊天展开态共用 Markdown 输入框 */}
-          <div className="mt-[15px] grid grid-cols-[27px_minmax(0,1fr)] gap-[9px]">
-            <ToneAvatar initials={mePerson?.initials ?? "?"} tone={mePerson?.tone ?? "slate"} size="sm" className="mt-0.5" />
-            <MarkdownComposer
-              value={draft}
-              onChange={setDraft}
-              onSubmit={submitComment}
-              placeholder={t("issue.commentPlaceholder")}
-              sendLabel={t("issue.comment")}
-              hint={`${t("issue.markdownHint")} · ${t("issue.notifyHint")}`}
-              repoId={repoId}
-              repoPath={repoPath}
-              textareaClassName="text-xs"
-            />
-          </div>
         </section>
+        </div>
+      </div>
+
+      {/* 评论编辑器：与聊天展开态共用 Markdown 输入框，钉在时间线底部 */}
+      <div className="border-edge-2 bg-ink-900/70 shrink-0 border-t px-[26px] py-3">
+        <div className="grid grid-cols-[27px_minmax(0,1fr)] gap-[9px]">
+          <ToneAvatar initials={mePerson?.initials ?? "?"} tone={mePerson?.tone ?? "slate"} size="sm" className="mt-0.5" />
+          <MarkdownComposer
+            value={draft}
+            onChange={setDraft}
+            onSubmit={submitComment}
+            placeholder={t("issue.commentPlaceholder")}
+            sendLabel={t("issue.comment")}
+            hint={`${t("issue.markdownHint")} · ${t("issue.notifyHint")}`}
+            repoId={repoId}
+            repoPath={repoPath}
+            textareaClassName="text-xs"
+          />
+        </div>
       </div>
     </div>
   );

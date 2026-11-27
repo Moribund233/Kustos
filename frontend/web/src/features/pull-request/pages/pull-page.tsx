@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import i18n from "@/lib/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Clock3, Eye, GitMerge, Link2, Reply, ShieldCheck, Users } from "lucide-react";
+import { Check, Clock3, Eye, GitMerge, Link2, List, Reply, ShieldCheck, Users } from "lucide-react";
 
 import { DiffViewer } from "@/components/editor/diff-viewer";
 import { MarkdownComposer } from "@/components/editor/markdown-composer";
@@ -81,18 +81,6 @@ function toApiError(body: unknown, status: number): Error & { status?: number } 
 /** 非 2xx 一律抛错：查询走 isError，变更走 onError 的 toast 展示后端 detail。 */
 function assertOk(res: { error?: unknown; response: { status: number } }): void {
   if (res.error) throw toApiError(res.error, res.response.status);
-}
-
-/** 汉堡菜单 + 三个点：单个图标，表示 PR 编号可展开切换。 */
-function HamburgerDotsIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
-      <path d="M2 4h9M2 8h9M2 12h9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      <circle cx="14" cy="4" r="0.9" fill="currentColor" />
-      <circle cx="14" cy="8" r="0.9" fill="currentColor" />
-      <circle cx="14" cy="12" r="0.9" fill="currentColor" />
-    </svg>
-  );
 }
 
 /** 用户显示名：全名优先，其次用户名。 */
@@ -556,7 +544,7 @@ export function PullPage() {
               className="border-edge-2 bg-ink-850/60 text-muted-2 hover:border-edge-3 hover:text-bone inline-flex h-8 items-center gap-1.5 rounded-md border px-2 transition-colors"
             >
               <span className="text-bone-2 font-mono text-xs">{prLabel}</span>
-              <HamburgerDotsIcon className="size-[14px]" />
+              <List className="size-[14px]" aria-hidden="true" />
             </button>
             <StatusPill tone={pr.status === "open" ? "good" : "neutral"} lamp>
               {stateLabel}
@@ -786,7 +774,7 @@ export function PullPage() {
           </ol>
 
           </div>
-          <div className="border-edge-1 bg-ink-900/95 mt-5 flex-none border-t pt-3 pb-2">
+          <div className="mt-5 flex-none pt-3 pb-2">
             <MarkdownComposer
               value={comment}
               onChange={setComment}

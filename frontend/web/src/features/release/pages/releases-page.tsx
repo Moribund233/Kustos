@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { toast } from "sonner";
 
-import { MarkdownEditor } from "@/components/editor/markdown-editor";
+import { MarkdownComposer } from "@/components/editor/markdown-composer";
 import { Chip, Lamp } from "@/components/kit/kit";
 import { ErrorState } from "@/components/kit/error-state";
 import { SkeletonText } from "@/components/kit/skeletons";
@@ -384,6 +384,8 @@ export function ReleasesPage() {
         open={createOpen}
         onOpenChange={setCreateOpen}
         pending={createMutation.isPending}
+        repoId={repoId}
+        repoPath={repo?.path}
         onSubmit={(input) => createMutation.mutate(input)}
       />
 
@@ -416,11 +418,15 @@ function CreateReleaseDialog({
   open,
   onOpenChange,
   pending,
+  repoId,
+  repoPath,
   onSubmit,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pending: boolean;
+  repoId: string;
+  repoPath?: string;
   onSubmit: (input: {
     tagName: string;
     name: string;
@@ -461,14 +467,18 @@ function CreateReleaseDialog({
             placeholder={t("release.releaseTitle")}
             aria-label={t("release.releaseTitle")}
           />
-          <div className="border-edge-2 bg-ink-950/45 overflow-hidden rounded-md border">
-            <MarkdownEditor
-              value={description}
-              onChange={setDescription}
-              placeholder={t("release.notesPlaceholder")}
-              className="text-bone px-2.5 py-2 text-xs"
-            />
-          </div>
+          <MarkdownComposer
+            value={description}
+            onChange={setDescription}
+            onSubmit={submit}
+            placeholder={t("release.notesPlaceholder")}
+            sendLabel={t("common.create")}
+            hint={t("release.descriptionHint")}
+            defaultExpanded
+            hideSubmit
+            repoId={repoId}
+            repoPath={repoPath}
+          />
           <div className="flex items-center gap-1.5">
             <Chip active={isDraft} onClick={() => setIsDraft((value) => !value)}>
               {t("release.draft")}
