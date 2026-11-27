@@ -27,6 +27,14 @@ export interface PrListResponse {
   total?: number;
 }
 
+/** PR 标签摘要（build_label_response）。 */
+export interface PrLabel {
+  id: string;
+  name: string;
+  color?: string | null;
+  description?: string | null;
+}
+
 /** PR 评论（build_pr_comment_response）。 */
 export interface PrComment {
   id: string;
@@ -35,6 +43,8 @@ export interface PrComment {
   created_at: string;
   file_path?: string | null;
   line_number?: number | null;
+  /** 回复指向的父评论；顶层评论为 null。 */
+  parent_id?: string | null;
 }
 
 /** PR 评审（build_pr_review_response，status 为 approved / changes_requested）。 */
@@ -61,6 +71,7 @@ export interface PrDetail {
   updated_at?: string | null;
   merged_by?: PrUser | null;
   merged_commit_hash?: string | null;
+  labels?: PrLabel[];
   comments?: PrComment[];
   reviews?: PrReview[];
 }
@@ -159,4 +170,8 @@ export interface PrTimelineItem {
   /** Markdown 正文；评审无评论时不渲染引用块。 */
   body?: string;
   at: string;
+  /** 仅评论事件可回复；评审没有 parent_id。 */
+  commentId?: string;
+  parentId?: string | null;
+  replies?: PrTimelineItem[];
 }

@@ -28,6 +28,11 @@ const IssuesPage = lazy(() =>
 const PullPage = lazy(() =>
   import("@/features/pull-request/pages/pull-page").then((m) => ({ default: m.PullPage })),
 );
+const NewPullRequestPage = lazy(() =>
+  import("@/features/pull-request/components/new-pull-request").then((m) => ({
+    default: m.NewPullRequestPage,
+  })),
+);
 const ReleasesPage = lazy(() =>
   import("@/features/release/pages/releases-page").then((m) => ({ default: m.ReleasesPage })),
 );
@@ -189,6 +194,10 @@ export const router = createBrowserRouter([
           {
             path: "issues",
             element: page(<IssuesPage />),
+          },
+          {
+            path: "pull-requests/new",
+            element: page(<NewPullRequestPage />),
           },
           {
             path: "pull-requests",

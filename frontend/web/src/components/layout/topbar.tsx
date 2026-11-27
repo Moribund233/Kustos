@@ -277,7 +277,7 @@ export function Topbar() {
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link to={repoSegmentHref(repoBase, "pull-requests")}>
+              <Link to={{ pathname: `${repoSegmentHref(repoBase, "pull-requests")}/new`, search: "" }}>
                 <BookOpen className="text-muted-2 size-[14px]" aria-hidden="true" />
                 {t("nav.newPullRequest")}
               </Link>

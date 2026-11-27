@@ -58,6 +58,8 @@ export interface MarkdownComposerProps {
   children?: ReactNode;
   /** 是否显示内置表情按钮。默认开启。 */
   emoji?: boolean;
+  /** 表单已有外部提交按钮时隐藏内置发送按钮，仍保留工具栏与预览。 */
+  hideSubmit?: boolean;
   /** 展开态是否也用 Enter 发送。默认仅收起态 Enter 发送。 */
   enterToSend?: boolean;
   /** 初始是否展开。默认收起。 */
@@ -88,6 +90,7 @@ export function MarkdownComposer({
   bottomTools,
   children,
   emoji = true,
+  hideSubmit = false,
   enterToSend = false,
   defaultExpanded = false,
   className,
@@ -370,14 +373,16 @@ export function MarkdownComposer({
           <span className="text-faint text-2xs mr-1.5 ml-auto font-mono">
             {hint ?? t(expanded ? "chat.sendHintExpanded" : "chat.sendHint")}
           </span>
-          <button
-            type="submit"
-            disabled={disabled || !value.trim()}
-            className="bg-amber border-amber hover:bg-amber-2 hover:border-amber-2 text-ink-950 inline-flex h-[27px] items-center gap-[7px] rounded-md border px-2.5 text-xs font-semibold whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-60"
-          >
-            <Send className="size-[13px]" aria-hidden="true" />
-            {sendLabel}
-          </button>
+          {!hideSubmit ? (
+            <button
+              type="submit"
+              disabled={disabled || !value.trim()}
+              className="bg-amber border-amber hover:bg-amber-2 hover:border-amber-2 text-ink-950 inline-flex h-[27px] items-center gap-[7px] rounded-md border px-2.5 text-xs font-semibold whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-60"
+            >
+              <Send className="size-[13px]" aria-hidden="true" />
+              {sendLabel}
+            </button>
+          ) : null}
         </div>
       </div>
     </form>

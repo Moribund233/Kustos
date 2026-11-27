@@ -1,18 +1,11 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
 
+import { MarkdownComposer } from "@/components/editor/markdown-composer";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -20,8 +13,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useTranslation } from "react-i18next";
-
 import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import { useRepoStore } from "@/stores/repo-store";
@@ -40,49 +31,23 @@ const SELECT_CLASS =
 const BRANCH_NONE = "__none__";
 
 /**
- * 新建 Pull Request。
+ * 创建 PR 的表单本体。
  *
  * 源/目标分支来自仓库分支列表；目标默认仓库默认分支，源默认第一个非默认分支。
- * 创建成功后跳到该 PR 详情（列表轮询在父页面）。
+ * 创建成功后跳到该 PR 详情。独立页面与列表空态入口共用这一份表单。
  */
-export function NewPullRequestButton({
+function PullRequestForm({
   repoId,
   defaultBranch,
+  onCancel,
 }: {
   repoId: string;
   defaultBranch: string;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button size="sm" onClick={() => setOpen(true)}>
-        新建 Pull Request
-      </Button>
-      <NewPullRequestDialog
-        repoId={repoId}
-        defaultBranch={defaultBranch}
-        open={open}
-        onOpenChange={setOpen}
-      />
-    </>
-  );
-}
-
-export function NewPullRequestDialog({
-  repoId,
-  defaultBranch,
-  open,
-  onOpenChange,
-}: {
-  repoId: string;
-  defaultBranch: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onCancel?: () => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  // 成功后跳 PR 详情：地址要带仓库前缀，列表页才知道自己在哪个仓库
   const repoPath = useRepoStore((state) => state.current?.path ?? null);
 
   const [title, setTitle] = useState("");
@@ -92,7 +57,7 @@ export function NewPullRequestDialog({
 
   const branchesQuery = useApiQuery<BranchRow[]>({
     queryKey: ["branches", repoId],
-    enabled: open && !!repoId,
+    enabled: !!repoId,
     queryFn: async () => {
       const res = await api.GET("/api/v1/repositories/{repo_id}/branches", {
         params: { path: { repo_id: repoId } },
@@ -102,21 +67,19 @@ export function NewPullRequestDialog({
     },
   });
 
-  // 打开时重置表单；分支列表到达后仅在源分支仍为空时预填，避免覆盖用户已输入
+  // 切换仓库时重置表单，并仅在源分支仍为空时预填，避免覆盖用户输入
   useEffect(() => {
-    if (!open) return;
     setTitle("");
     setDescription("");
     setTargetBranch(defaultBranch);
     setSourceBranch("");
-  }, [open, defaultBranch]);
+  }, [repoId, defaultBranch]);
 
   useEffect(() => {
-    if (!open) return;
     const branches = branchesQuery.data ?? [];
     const candidate = branches.find((branch) => branch.name !== defaultBranch)?.name ?? "";
     setSourceBranch((prev) => prev || candidate);
-  }, [open, defaultBranch, branchesQuery.data]);
+  }, [defaultBranch, branchesQuery.data]);
 
   const createMutation = useApiMutation<number, void>(
     async () => {
@@ -141,7 +104,6 @@ export function NewPullRequestDialog({
       onSuccess: (prNumber) => {
         toast.success(t("pullRequest.created", { number: prNumber }));
         void queryClient.invalidateQueries({ queryKey: ["pull-requests", repoId] });
-        onOpenChange(false);
         navigate(`${repoPath ? `/${repoPath}` : ""}/pull-requests?pr=${prNumber}`);
       },
       onError: (error) => toast.error(error.message),
@@ -153,91 +115,144 @@ export function NewPullRequestDialog({
     !!title.trim() && !!sourceBranch && !!targetBranch && sourceBranch !== targetBranch;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[560px]">
-        <DialogHeader>
-          <DialogTitle>{t("pullRequest.newTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("pullRequest.newHint")}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-col gap-3">
-          <Input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder={t("pullRequest.titleLabel")}
-            aria-label={t("pullRequest.titleLabel")}
-          />
-          <textarea
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            rows={4}
-            placeholder={t("pullRequest.descriptionPlaceholder")}
-            aria-label={t("pullRequest.descriptionPlaceholder")}
-            className="border-edge-2 bg-ink-950/60 text-bone placeholder:text-muted-2 focus:border-amber/40 min-h-[90px] w-full resize-none rounded-md border px-2.5 py-2 text-sm transition-colors focus-visible:outline-none"
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <span className="text-muted-2 text-2xs font-semibold tracking-[0.13em] uppercase">
-                {t("pullRequest.sourceBranch")}
-              </span>
-              <Select
-                value={sourceBranch || BRANCH_NONE}
-                onValueChange={(value) => setSourceBranch(value === BRANCH_NONE ? "" : value)}
-              >
-                <SelectTrigger aria-label={t("pullRequest.sourceBranch")} className={SELECT_CLASS}>
-                  <SelectValue placeholder={t("pullRequest.chooseBranch")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={BRANCH_NONE}>{t("pullRequest.chooseBranch")}</SelectItem>
-                  {branches
-                    .filter((branch) => branch.name !== targetBranch)
-                    .map((branch) => (
-                      <SelectItem key={branch.name} value={branch.name}>
-                        {branch.name}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-muted-2 text-2xs font-semibold tracking-[0.13em] uppercase">
-                {t("pullRequest.targetBranch")}
-              </span>
-              <Select value={targetBranch} onValueChange={setTargetBranch}>
-                <SelectTrigger aria-label={t("pullRequest.targetBranch")} className={SELECT_CLASS}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {branches
-                    .filter((branch) => branch.name !== sourceBranch)
-                    .map((branch) => (
-                      <SelectItem key={branch.name} value={branch.name}>
-                        {branch.name}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </div>
+    <>
+      <div className="flex flex-col gap-3">
+        <input
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder={t("pullRequest.titleLabel")}
+          aria-label={t("pullRequest.titleLabel")}
+          className="border-edge-2 bg-ink-950/60 text-bone placeholder:text-muted-2 focus:border-amber/40 h-9 w-full rounded-md border px-2.5 text-sm focus-visible:outline-none"
+        />
+        <MarkdownComposer
+          value={description}
+          onChange={setDescription}
+          onSubmit={() => {}}
+          placeholder={t("pullRequest.descriptionPlaceholder")}
+          sendLabel={t("common.create")}
+          defaultExpanded
+          hideSubmit
+          repoId={repoId}
+          repoPath={repoPath ?? ""}
+          hint={t("pullRequest.descriptionHint")}
+        />
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-muted-2 text-2xs font-semibold tracking-[0.13em] uppercase">
+              {t("pullRequest.sourceBranch")}
+            </span>
+            <Select
+              value={sourceBranch || BRANCH_NONE}
+              onValueChange={(value) => setSourceBranch(value === BRANCH_NONE ? "" : value)}
+            >
+              <SelectTrigger aria-label={t("pullRequest.sourceBranch")} className={SELECT_CLASS}>
+                <SelectValue placeholder={t("pullRequest.chooseBranch")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={BRANCH_NONE}>{t("pullRequest.chooseBranch")}</SelectItem>
+                {branches
+                  .filter((branch) => branch.name !== targetBranch)
+                  .map((branch) => (
+                    <SelectItem key={branch.name} value={branch.name}>
+                      {branch.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
           </div>
-          {branches.length > 0 && branches.every((branch) => branch.name === defaultBranch) ? (
-            <p className="text-amber-2 text-xs">{t("pullRequest.onlyDefaultBranch")}</p>
-          ) : null}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-muted-2 text-2xs font-semibold tracking-[0.13em] uppercase">
+              {t("pullRequest.targetBranch")}
+            </span>
+            <Select value={targetBranch} onValueChange={setTargetBranch}>
+              <SelectTrigger aria-label={t("pullRequest.targetBranch")} className={SELECT_CLASS}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {branches
+                  .filter((branch) => branch.name !== sourceBranch)
+                  .map((branch) => (
+                    <SelectItem key={branch.name} value={branch.name}>
+                      {branch.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
+        {branches.length > 0 && branches.every((branch) => branch.name === defaultBranch) ? (
+          <p className="text-amber-2 text-xs">{t("pullRequest.onlyDefaultBranch")}</p>
+        ) : null}
+      </div>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
+        <Button onClick={() => createMutation.mutate()} disabled={!canSubmit || createMutation.isPending}>
+          {createMutation.isPending ? t("common.creating") : t("common.create")}
+        </Button>
+      </div>
+    </>
+  );
+}
 
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            onClick={() => createMutation.mutate()}
-            disabled={!canSubmit || createMutation.isPending}
-          >
-            {createMutation.isPending ? t("common.creating") : t("common.create")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+/** 独立的新建 PR 页面：从顶栏「新建 → 新建 Pull Request」进入。 */
+export function NewPullRequestPage() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const repo = useRepoStore((state) => state.current);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // 从 PR 详情跳过来时清掉 ?pr=，让新建页地址保持干净
+  useEffect(() => {
+    if (searchParams.has("pr")) setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  if (!repo) {
+    return (
+      <div className="mx-auto flex max-w-[520px] flex-col items-center gap-2 pt-[120px] text-center">
+        <h1 className="font-display text-bone text-2xl font-medium tracking-tight">
+          {t("pullRequest.noRepo")}
+        </h1>
+        <p className="text-muted-2 text-sm">{t("pullRequest.noRepoHint")}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
+      <Link
+        to={`/${repo.path}/pull-requests`}
+        className="text-muted-2 hover:text-bone-2 text-xs transition-colors"
+      >
+        ← {t("common.back")}
+      </Link>
+      <header className="mb-[22px] mt-3">
+        <h1 className="font-display text-bone text-[clamp(1.6rem,2.4vw,2.2rem)] font-medium tracking-[-0.028em] leading-tight">
+          {t("pullRequest.newTitle")}
+        </h1>
+        <p className="text-muted-2 mt-2 text-xs">{t("pullRequest.newHint")}</p>
+      </header>
+      <section className="border-edge-2 bg-ink-850/50 max-w-[760px] rounded-[10px] border px-[17px] py-4 shadow-[inset_0_1px_0_rgba(240,231,216,0.04)]">
+        <PullRequestForm
+          repoId={repo.id}
+          defaultBranch={repo.default_branch}
+          onCancel={() => navigate(`/${repo.path}/pull-requests`)}
+        />
+      </section>
+    </div>
+  );
+}
+
+/** PR 列表空态里的入口，与顶栏入口指向同一个新路由。 */
+export function NewPullRequestLink() {
+  const { t } = useTranslation();
+  const repoPath = useRepoStore((state) => state.current?.path ?? null);
+  return (
+    <Button asChild size="sm">
+      <Link to={`${repoPath ? `/${repoPath}` : ""}/pull-requests/new`}>
+        {t("pullRequest.newTitle")}
+      </Link>
+    </Button>
   );
 }

@@ -1,17 +1,25 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import i18n from "@/lib/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Clock3, Eye, GitMerge, Link2, ShieldCheck, Users } from "lucide-react";
+import { Check, Clock3, Eye, GitMerge, Link2, Reply, ShieldCheck, Users } from "lucide-react";
 
 import { DiffViewer } from "@/components/editor/diff-viewer";
 import { MarkdownComposer } from "@/components/editor/markdown-composer";
 import { SkeletonCodeLines, SkeletonText } from "@/components/kit/skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
-import { NewPullRequestButton } from "@/features/pull-request/components/new-pull-request";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ErrorState } from "@/components/kit/error-state";
+import { NewPullRequestLink } from "@/features/pull-request/components/new-pull-request";
+import {
+  EditPullRequestDialog,
+  LineCommentDialog,
+  LinkIssueDialog,
+  SwitchPullRequestDialog,
+} from "@/features/pull-request/components/pr-dialogs";
 import { SocialDialog } from "@/features/code/components/social-dialog";
 import {
   Lamp,
@@ -25,15 +33,18 @@ import {
 import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import { formatRelative } from "@/lib/datetime/format";
+import { isBackendOutage } from "@/lib/api/outage";
 import { Markdown } from "@/lib/markdown/markdown";
 import { useAuthStore } from "@/stores/auth-store";
 import { useRepoStore } from "@/stores/repo-store";
 
 import { toDiffPayload } from "../lib/diff";
+import { linkIssueReferences } from "../lib/description-links";
 import type {
   BranchRow,
   MergeCond,
   PrBuildRow,
+  PrLabel,
   PrDetail,
   PrDiffResponse,
   PrLinkedIssue,
@@ -69,6 +80,18 @@ function toApiError(body: unknown, status: number): Error & { status?: number } 
 /** 非 2xx 一律抛错：查询走 isError，变更走 onError 的 toast 展示后端 detail。 */
 function assertOk(res: { error?: unknown; response: { status: number } }): void {
   if (res.error) throw toApiError(res.error, res.response.status);
+}
+
+/** 汉堡菜单 + 三个点：单个图标，表示 PR 编号可展开切换。 */
+function HamburgerDotsIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+      <path d="M2 4h9M2 8h9M2 12h9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="14" cy="4" r="0.9" fill="currentColor" />
+      <circle cx="14" cy="8" r="0.9" fill="currentColor" />
+      <circle cx="14" cy="12" r="0.9" fill="currentColor" />
+    </svg>
+  );
 }
 
 /** 用户显示名：全名优先，其次用户名。 */
@@ -111,17 +134,24 @@ export function PullPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState<PullTab>("conversation");
   const [comment, setComment] = useState("");
+  const [replyTo, setReplyTo] = useState<{ id: string; author: string; body: string } | null>(null);
   const [watchOpen, setWatchOpen] = useState(false);
+  const [reviewComment, setReviewComment] = useState("");
+  const [editOpen, setEditOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [mergeMethod, setMergeMethod] = useState<"merge" | "squash" | "rebase">("merge");
+  const [lineAnchor, setLineAnchor] = useState<{ filePath: string; lineNumber: number } | null>(null);
 
   const repoId = repo?.id ?? null;
   const rawPr = searchParams.get("pr");
   const prNumber = rawPr !== null && /^\d+$/.test(rawPr) ? Number(rawPr) : null;
   const prLabel = prNumber !== null ? `#${prNumber}` : "";
 
-  // PR 列表：仅在没有 ?pr= 时用来取第一条
+  // PR 列表：空态回落第一条，同时供页头「切换 PR」使用
   const listQuery = useApiQuery<PrListResponse>({
     queryKey: ["pull-requests", repoId],
-    enabled: !!repoId && prNumber === null,
+    enabled: !!repoId,
     queryFn: async () => {
       if (!repoId) throw new Error(i18n.t("pullRequest.noRepo"));
       const res = await api.GET("/api/v1/repositories/{repo_id}/pull-requests", {
@@ -185,6 +215,20 @@ export function PullPage() {
     },
   });
 
+  // 标签候选：编辑弹窗与页头展示共用
+  const labelsQuery = useApiQuery<PrLabel[]>({
+    queryKey: ["pr-labels", repoId],
+    enabled: !!repoId,
+    queryFn: async () => {
+      if (!repoId) throw new Error(i18n.t("pullRequest.noRepo"));
+      const res = await api.GET("/api/v1/repositories/{repo_id}/pr-labels", {
+        params: { path: { repo_id: repoId } },
+      });
+      assertOk(res);
+      return (Array.isArray(res.data) ? res.data : []) as PrLabel[];
+    },
+  });
+
   // 分支保护标志（合并条件）：按目标分支名在分支列表里取那一行
   const branchesQuery = useApiQuery<BranchRow[]>({
     queryKey: ["branches", repoId],
@@ -202,6 +246,26 @@ export function PullPage() {
   const pr = detailQuery.data;
   const reviews = useMemo(() => pr?.reviews ?? [], [pr]);
   const diffPayload = useMemo(() => (diffQuery.data ? toDiffPayload(diffQuery.data) : null), [diffQuery.data]);
+
+  // 行级评论锚点：diff 行尾标记 + 点击行打开讨论
+  const commentedLines = useMemo(() => {
+    const map: Record<string, number[]> = {};
+    for (const item of pr?.comments ?? []) {
+      if (!item.file_path || item.line_number == null) continue;
+      (map[item.file_path] ??= []).push(item.line_number);
+    }
+    return map;
+  }, [pr]);
+  const lineComments = useMemo(
+    () =>
+      (pr?.comments ?? []).filter(
+        (item) =>
+          lineAnchor !== null &&
+          item.file_path === lineAnchor.filePath &&
+          item.line_number === lineAnchor.lineNumber,
+      ),
+    [pr, lineAnchor],
+  );
 
   // 我的评审状态（详情里的 reviews 按 reviewer 匹配当前登录用户）
   const myState = useMemo(
@@ -251,9 +315,21 @@ export function PullPage() {
         action: i18n.t("pullRequest.commented"),
         body: comment.content,
         at: comment.created_at,
+        commentId: comment.id,
+        parentId: comment.parent_id,
       });
     }
-    return events.sort((a, b) => a.at.localeCompare(b.at));
+    events.sort((a, b) => a.at.localeCompare(b.at));
+
+    // 回复挂到父评论下，找不到父评论时按顶层展示，不让评论凭空消失
+    const byCommentId = new Map(events.filter((e) => e.commentId).map((e) => [e.commentId as string, e]));
+    const roots: PrTimelineItem[] = [];
+    for (const event of events) {
+      const parent = event.parentId ? byCommentId.get(event.parentId) : null;
+      if (parent) (parent.replies ??= []).push(event);
+      else roots.push(event);
+    }
+    return roots;
   }, [reviews, pr]);
 
   // 合并条件：enforce_merge_protection 的两条裁决（非作者批准 / 状态检查）
@@ -319,20 +395,24 @@ export function PullPage() {
     void queryClient.invalidateQueries({ queryKey: ["pull-requests", repoId] });
   };
 
-  // 评审提交：approve / request_changes（后端 status 字段，评论暂不附带）
-  const reviewMutation = useApiMutation<unknown, "approved" | "changes_requested">(
-    async (status) => {
+  // 评审提交：approve / request_changes，意见随状态一并提交（Markdown 原文）
+  const reviewMutation = useApiMutation<
+    unknown,
+    { status: "approved" | "changes_requested"; comment: string }
+  >(
+    async ({ status, comment: reviewText }) => {
       if (!repoId || prNumber === null) throw new Error(t("pullRequest.missingPr"));
       const res = await api.POST("/api/v1/repositories/{repo_id}/pull-requests/{pr_number}/reviews", {
         params: { path: { repo_id: repoId, pr_number: prNumber } },
-        body: { status },
+        body: { status, comment: reviewText.trim() || null },
       });
       assertOk(res);
       return res.data;
     },
     {
-      onSuccess: (_data, status) => {
+      onSuccess: (_data, { status }) => {
         invalidatePr();
+        setReviewComment("");
         toast.success(
           status === "approved"
             ? t("pullRequest.reviewSubmitted")
@@ -343,13 +423,15 @@ export function PullPage() {
     },
   );
 
-  const mergeMutation = useApiMutation<unknown, void>(
-    async () => {
+  const submitReview = (status: "approved" | "changes_requested") =>
+    reviewMutation.mutate({ status, comment: reviewComment });
+
+  const mergeMutation = useApiMutation<unknown, "merge" | "squash" | "rebase">(
+    async (method) => {
       if (!repoId || prNumber === null) throw new Error(t("pullRequest.missingPr"));
       const res = await api.POST("/api/v1/repositories/{repo_id}/pull-requests/{pr_number}/merge", {
         params: { path: { repo_id: repoId, pr_number: prNumber } },
-        // 合并方式走后端默认 merge；squash/rebase 的选择器待后续再接
-        body: { merge_method: "merge", override: false },
+        body: { merge_method: method, override: false },
       });
       assertOk(res);
       return res.data;
@@ -363,12 +445,30 @@ export function PullPage() {
     },
   );
 
+  const closeMutation = useApiMutation<unknown, void>(
+    async () => {
+      if (!repoId || prNumber === null) throw new Error(t("pullRequest.missingPr"));
+      const res = await api.POST("/api/v1/repositories/{repo_id}/pull-requests/{pr_number}/close", {
+        params: { path: { repo_id: repoId, pr_number: prNumber } },
+      });
+      assertOk(res);
+      return res.data;
+    },
+    {
+      onSuccess: () => {
+        invalidatePr();
+        toast.success(t("pullRequest.closePrToast"));
+      },
+      onError: (error) => toast.error(error.message),
+    },
+  );
+
   const commentMutation = useApiMutation<unknown, void>(
     async () => {
       if (!repoId || prNumber === null) throw new Error(t("pullRequest.missingPr"));
       const res = await api.POST("/api/v1/repositories/{repo_id}/pull-requests/{pr_number}/comments", {
         params: { path: { repo_id: repoId, pr_number: prNumber } },
-        body: { content: comment.trim() },
+        body: { content: comment.trim(), parent_id: replyTo?.id ?? null },
       });
       assertOk(res);
       return res.data;
@@ -377,6 +477,7 @@ export function PullPage() {
       onSuccess: () => {
         invalidatePr();
         setComment("");
+        setReplyTo(null);
         toast.success(t("pullRequest.commentPublished"));
       },
       onError: (error) => toast.error(error.message),
@@ -400,7 +501,7 @@ export function PullPage() {
     if (items.length === 0) {
       return (
         <PullEmpty title={t("pullRequest.noPrTitle")} hint={t("pullRequest.noPrHint")}>
-          <NewPullRequestButton repoId={repo.id} defaultBranch={repo.default_branch} />
+          <NewPullRequestLink />
         </PullEmpty>
       );
     }
@@ -409,7 +510,14 @@ export function PullPage() {
 
   if (detailQuery.isPending) return <PullDetailSkeleton />;
   if (!pr) {
-    return <PullEmpty title={t("pullRequest.prNotFound")} hint={detailQuery.error?.message ?? t("pullRequest.checkNumber")} />;
+    const outage = isBackendOutage(detailQuery.error);
+    return (
+      <ErrorState
+        title={outage ? t("common.backendUnavailableTitle") : t("pullRequest.prNotFound")}
+        message={outage ? t("common.backendUnavailable") : (detailQuery.error?.message ?? t("pullRequest.checkNumber"))}
+        onRetry={() => void detailQuery.refetch()}
+      />
+    );
   }
 
   // 提前收窄：面板闭包里只认这两个确定值
@@ -434,20 +542,41 @@ export function PullPage() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[1680px] px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-20">
+    <div className="mx-auto flex h-[calc(100dvh-56px)] w-full max-w-[1680px] flex-col px-[clamp(28px,2.2vw,56px)] pt-[30px] pb-6">
       {/* 页头 */}
-      <header className="mb-[22px] flex items-end justify-between gap-7">
+      <header className="mb-[22px] flex flex-none items-end justify-between gap-7">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSwitchOpen(true)}
+              aria-label={t("pullRequest.switchPr")}
+              title={t("pullRequest.switchPr")}
+              className="border-edge-2 bg-ink-850/60 text-muted-2 hover:border-edge-3 hover:text-bone inline-flex h-8 items-center gap-1.5 rounded-md border px-2 transition-colors"
+            >
+              <span className="text-bone-2 font-mono text-xs">{prLabel}</span>
+              <HamburgerDotsIcon className="size-[14px]" />
+            </button>
             <StatusPill tone={pr.status === "open" ? "good" : "neutral"} lamp>
               {stateLabel}
             </StatusPill>
-            <span className="text-muted font-mono text-sm">{prLabel}</span>
             <StatusPill tone={changesRequested ? "bad" : approvals > 0 ? "good" : "warn"}>{reviewLabel}</StatusPill>
           </div>
           <h1 className="font-display text-bone mt-2 text-[clamp(1.6rem,2.4vw,2.2rem)] font-medium tracking-[-0.028em] leading-tight">
             {pr.title}
           </h1>
+          {pr.labels?.length ? (
+            <div className="mt-2 flex flex-wrap gap-1" aria-label={t("pullRequest.labels")}>
+              {pr.labels.map((label) => (
+                <span
+                  key={label.id}
+                  className="border-edge-2 bg-bone/5 text-muted-2 inline-flex h-[17px] items-center rounded-full border px-1.5 text-2xs leading-none"
+                >
+                  {label.name}
+                </span>
+              ))}
+            </div>
+          ) : null}
           <p className="text-muted-2 mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-relaxed">
             <span className="text-muted font-mono">{pr.source_branch}</span>
             <span className="text-faint">→</span>
@@ -471,7 +600,7 @@ export function PullPage() {
         <div className="flex flex-none items-center gap-2 pb-0.5">
           <button
             type="button"
-            onClick={() => reviewMutation.mutate("approved")}
+            onClick={() => submitReview("approved")}
             disabled={!canReview || myState === "approved"}
             className={`${DECISION_BTN} bg-amber border-amber hover:bg-amber-2 hover:border-amber-2 text-ink-950`}
           >
@@ -480,12 +609,22 @@ export function PullPage() {
           </button>
           <button
             type="button"
-            onClick={() => reviewMutation.mutate("changes_requested")}
+            onClick={() => submitReview("changes_requested")}
             disabled={!canReview || myState === "changes_requested"}
             className={`${DECISION_BTN} border-rose/30 bg-rose/5 text-rose-2 hover:bg-rose/12 hover:border-rose/40`}
           >
             {myState === "changes_requested" ? t("pullRequest.requestChangesLabel") : t("pullRequest.requestChanges")}
           </button>
+          {pr.status === "open" ? (
+            <button
+              type="button"
+              onClick={() => closeMutation.mutate()}
+              disabled={closeMutation.isPending}
+              className={`${DECISION_BTN} border-edge-2 text-muted-2 hover:text-bone-2`}
+            >
+              {t("pullRequest.closePr")}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => setWatchOpen(true)}
@@ -498,7 +637,7 @@ export function PullPage() {
       </header>
 
       {/* 页签（构建记录已用于合并条件；独立的「检查」页签尚未实现，故不出现） */}
-      <nav className="border-edge-2 mb-[18px] flex items-end gap-5 border-b" role="tablist" aria-label="Pull Request">
+      <nav className="border-edge-2 mb-[18px] flex flex-none items-end gap-5 border-b" role="tablist" aria-label="Pull Request">
         <TabButton
           active={tab === "conversation"}
           label={t("pullRequest.reviews")}
@@ -514,7 +653,7 @@ export function PullPage() {
 
       <Stage
         dock={dock}
-        defaultPane="reviewers"
+        className="flex min-h-0 flex-1 flex-col"
         panel={(pane) => (
           <PullPanel
             pane={pane}
@@ -526,18 +665,26 @@ export function PullPage() {
             myState={myState}
             mergeConditions={mergeConditions}
             mergeBlocked={mergeBlocked}
+            mergeMethod={mergeMethod}
+            onMergeMethodChange={setMergeMethod}
             repoId={activeRepoId}
+            repoPath={repo.path}
             prNumber={activePrNumber}
             reviewPending={reviewMutation.isPending}
             mergePending={mergeMutation.isPending}
-            onApprove={() => reviewMutation.mutate("approved")}
-            onRequestChanges={() => reviewMutation.mutate("changes_requested")}
-            onMerge={() => mergeMutation.mutate()}
+            reviewComment={reviewComment}
+            onReviewCommentChange={setReviewComment}
+            onApprove={() => submitReview("approved")}
+            onRequestChanges={() => submitReview("changes_requested")}
+            onLinkIssue={() => setLinkOpen(true)}
+            onMerge={() => mergeMutation.mutate(mergeMethod)}
           />
         )}
       >
       {tab === "conversation" && (
-        <div className="min-w-0">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {/* 描述与时间线独立滚动，输入区固定在底部 */}
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           {/* 描述区 */}
           <article className="border-edge-2 bg-ink-850/50 rounded-[10px] border px-[17px] pt-4 pb-[17px] shadow-[inset_0_1px_0_rgba(240,231,216,0.04)]">
             <div className="border-edge-1 flex items-center gap-2.5 border-b pb-3">
@@ -547,9 +694,16 @@ export function PullPage() {
                 <span className="text-muted-2 block text-2xs">{t("pullRequest.startedAt", { time: formatRelative(pr.created_at) })}</span>
               </div>
               <StatusPill className="ml-auto h-[19px] px-2 text-2xs">{t("pullRequest.authorChip")}</StatusPill>
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                className="text-muted-2 hover:text-bone-2 text-xs transition-colors"
+              >
+                {t("common.edit")}
+              </button>
             </div>
             {pr.description ? (
-              <Markdown content={pr.description} className="pt-3.5" />
+              <Markdown content={linkIssueReferences(pr.description, repo.path)} className="pt-3.5" />
             ) : (
               <p className="text-faint pt-3.5 text-xs">{t("pullRequest.noDescription")}</p>
             )}
@@ -581,11 +735,48 @@ export function PullPage() {
                       {event.badge ? (
                         <StatusPill className="h-[17px] px-[7px] text-2xs">{event.badge}</StatusPill>
                       ) : null}
+                      {event.commentId && pr.status === "open" ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReplyTo({
+                              id: event.commentId as string,
+                              author: event.name,
+                              body: event.body ?? "",
+                            })
+                          }
+                          className="text-amber-2 hover:text-amber text-2xs transition-colors"
+                        >
+                          {t("pullRequest.reply")}
+                        </button>
+                      ) : null}
                     </div>
                     {event.body ? (
                       <div className="border-edge-1 bg-ink-850/50 mt-1.5 rounded-md border px-3 py-2.5">
-                        <Markdown content={event.body} className="text-muted text-xs" />
+                        <Markdown
+                          content={linkIssueReferences(event.body, repo.path)}
+                          className="text-muted text-xs"
+                        />
                       </div>
+                    ) : null}
+                    {event.replies?.length ? (
+                      <ol className="border-edge-1 mt-2 ml-1 flex flex-col gap-2 border-l pl-3">
+                        {event.replies.map((reply) => (
+                          <li key={reply.id} className="flex items-start gap-2">
+                            <ToneAvatar initials={reply.initials} tone={reply.tone} size="sm" />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <strong className="text-bone-2 text-2xs font-semibold">{reply.name}</strong>
+                                <span className="text-faint font-mono text-2xs">{formatRelative(reply.at)}</span>
+                              </div>
+                              <Markdown
+                                content={linkIssueReferences(reply.body ?? "", repo.path)}
+                                className="text-muted mt-1 text-xs"
+                              />
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
                     ) : null}
                   </div>
                 </li>
@@ -593,7 +784,8 @@ export function PullPage() {
             )}
           </ol>
 
-          <div className="border-edge-1 mt-5 border-t pt-4">
+          </div>
+          <div className="border-edge-1 bg-ink-900/95 mt-5 flex-none border-t pt-3 pb-2">
             <MarkdownComposer
               value={comment}
               onChange={setComment}
@@ -605,23 +797,81 @@ export function PullPage() {
               repoId={repo?.id}
               repoPath={repo?.path}
               textareaClassName="text-xs"
-            />
+            >
+              {replyTo ? (
+                <div className="border-edge-1 bg-ink-900 mb-1.5 flex items-start gap-2 rounded-md border px-2.5 py-1.5">
+                  <Reply className="text-amber mt-px size-3 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-amber-2 block text-2xs">
+                      {t("pullRequest.replyingTo", { author: replyTo.author })}
+                    </span>
+                    <span className="text-muted-2 line-clamp-2 block break-words text-2xs">
+                      {replyTo.body.replace(/[*_`>#]/g, "").slice(0, 120)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReplyTo(null)}
+                    aria-label={t("pullRequest.cancelReply")}
+                    className="text-muted-2 hover:text-bone-2 flex-none text-2xs"
+                  >
+                    {t("pullRequest.cancelReply")}
+                  </button>
+                </div>
+              ) : null}
+            </MarkdownComposer>
           </div>
         </div>
       )}
 
       {repo ? (
-        <SocialDialog
-          mode="watch"
-          repoId={repo.id}
-          repoName={repo.path}
-          open={watchOpen}
-          onOpenChange={setWatchOpen}
-        />
+        <>
+          <SocialDialog
+            mode="watch"
+            repoId={repo.id}
+            repoName={repo.path}
+            open={watchOpen}
+            onOpenChange={setWatchOpen}
+          />
+          <EditPullRequestDialog
+            open={editOpen}
+            onOpenChange={setEditOpen}
+            repoId={repo.id}
+            repoPath={repo.path}
+            pr={pr}
+            labels={labelsQuery.data ?? []}
+            onSaved={invalidatePr}
+          />
+          <LineCommentDialog
+            anchor={lineAnchor}
+            onOpenChange={(open) => {
+              if (!open) setLineAnchor(null);
+            }}
+            comments={lineComments}
+            repoId={repo.id}
+            repoPath={repo.path}
+            prNumber={activePrNumber}
+            onPosted={invalidatePr}
+          />
+          <LinkIssueDialog
+            open={linkOpen}
+            onOpenChange={setLinkOpen}
+            repoId={repo.id}
+            prNumber={activePrNumber}
+            onLinked={invalidatePr}
+          />
+          <SwitchPullRequestDialog
+            open={switchOpen}
+            onOpenChange={setSwitchOpen}
+            items={listQuery.data?.items ?? []}
+            current={prNumber}
+            onPick={(number) => setSearchParams({ pr: String(number) })}
+          />
+        </>
       ) : null}
 
       {tab === "files" && (
-        <div className="min-w-0">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div className="text-muted-2 border-edge-1 flex items-center gap-2.5 border-b pb-2.5 text-xs">
             <span>
               <span className="font-mono">{diffPayload?.stats.files_changed ?? "—"}</span> {t("pullRequest.filesChangedUnit")}
@@ -640,9 +890,20 @@ export function PullPage() {
               ))}
             </div>
           ) : diffQuery.isError ? (
-            <p className="text-rose-2 py-6 text-center text-base">{diffQuery.error?.message ?? t("pullRequest.diffLoadFailed")}</p>
+            <ErrorState
+              title={t("pullRequest.diffLoadFailed")}
+              message={diffQuery.error?.message}
+              onRetry={() => void diffQuery.refetch()}
+            />
           ) : diffPayload ? (
-            <DiffViewer payload={diffPayload} className="pt-3" />
+            <DiffViewer
+              payload={diffPayload}
+              className="pt-3"
+              commentedLines={commentedLines}
+              onLineClick={(file, lineNumber) =>
+                setLineAnchor({ filePath: file.new_path, lineNumber })
+              }
+            />
           ) : null}
         </div>
       )}
@@ -768,12 +1029,18 @@ interface PullPanelProps {
   myState: string | null;
   mergeConditions: MergeCond[];
   mergeBlocked: boolean;
+  mergeMethod: "merge" | "squash" | "rebase";
+  onMergeMethodChange: (method: "merge" | "squash" | "rebase") => void;
   repoId: string;
+  repoPath: string;
   prNumber: number;
   reviewPending: boolean;
   mergePending: boolean;
+  reviewComment: string;
+  onReviewCommentChange: (text: string) => void;
   onApprove: () => void;
   onRequestChanges: () => void;
+  onLinkIssue: () => void;
   onMerge: () => void;
 }
 
@@ -795,12 +1062,18 @@ function PullPanel({
   myState,
   mergeConditions,
   mergeBlocked,
+  mergeMethod,
+  onMergeMethodChange,
   repoId,
+  repoPath,
   prNumber,
   reviewPending,
   mergePending,
+  reviewComment,
+  onReviewCommentChange,
   onApprove,
   onRequestChanges,
+  onLinkIssue,
   onMerge,
 }: PullPanelProps) {
   const { t } = useTranslation();
@@ -841,6 +1114,43 @@ function PullPanel({
     },
   );
 
+  const unlinkMutation = useApiMutation<unknown, number>(
+    async (issueNumber) => {
+      const res = await api.DELETE(
+        "/api/v1/repositories/{repo_id}/pull-requests/{pr_number}/issues/{issue_number}",
+        { params: { path: { repo_id: repoId, pr_number: prNumber, issue_number: issueNumber } } },
+      );
+      assertOk(res);
+      return res.data;
+    },
+    {
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: ["pull-request-issues", repoId, prNumber] });
+        void queryClient.invalidateQueries({ queryKey: ["issues", repoId] });
+        toast.success(t("pullRequest.unlinkedToast"));
+      },
+      onError: (error) => toast.error(error.message),
+    },
+  );
+
+  const removeReviewerMutation = useApiMutation<unknown, string>(
+    async (reviewerId) => {
+      const res = await api.DELETE(
+        "/api/v1/repositories/{repo_id}/pull-requests/{pr_number}/reviewers/{reviewer_id}",
+        { params: { path: { repo_id: repoId, pr_number: prNumber, reviewer_id: reviewerId } } },
+      );
+      assertOk(res);
+      return res.data;
+    },
+    {
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: ["pull-request-reviewers", repoId, prNumber] });
+        toast.success(t("pullRequest.reviewRequestRemoved"));
+      },
+      onError: (error) => toast.error(error.message),
+    },
+  );
+
   const requestedIds = new Set(reviewerRows.map((row) => row.user.id));
   const inviteCandidates = (membersQuery.data ?? []).flatMap((member) => {
     const user = member.user;
@@ -866,19 +1176,32 @@ function PullPanel({
           issues.map((issue) => (
             <div key={issue.id} className="border-edge-1 flex items-start gap-2 border-t py-2.5 first:border-t-0">
               <Link2 className="text-muted-2 mt-0.5 size-[15px] shrink-0" aria-hidden="true" />
-              <div className="flex min-w-0 flex-col gap-0.5">
+              <Link
+                to={`/${repoPath}/issues?issue=${issue.issue_number}`}
+                className="hover:text-bone flex min-w-0 flex-1 flex-col gap-0.5 text-left transition-colors"
+              >
                 <span className="text-bone-2 text-xs leading-snug">{issue.title}</span>
                 <span className="text-faint text-2xs">
                   <span className="font-mono">#{issue.issue_number}</span> · {issue.status}
                   {issue.closes_on_merge ? t("pullRequest.closesOnMergeShort") : ""}
                 </span>
-              </div>
+              </Link>
+              <button
+                type="button"
+                disabled={unlinkMutation.isPending}
+                onClick={() => unlinkMutation.mutate(issue.issue_number)}
+                aria-label={t("pullRequest.unlinkIssue", { number: issue.issue_number })}
+                title={t("pullRequest.unlinkIssue", { number: issue.issue_number })}
+                className="text-muted-2 hover:text-rose-2 flex-none text-xs disabled:opacity-50"
+              >
+                ×
+              </button>
             </div>
           ))
         )}
         <button
           type="button"
-          onClick={() => toast.info(t("pullRequest.linkIssueInfo"))}
+          onClick={onLinkIssue}
           className="text-amber-2 hover:text-amber mt-2.5 text-xs transition-colors"
         >
           {t("pullRequest.linkIssue")}
@@ -923,6 +1246,22 @@ function PullPanel({
               <MergeCondition key={cond.label} done={cond.done} label={cond.label} />
             ))}
           </ul>
+          <div className="mb-2.5 flex items-center gap-2">
+            <span className="text-muted-2 flex-none text-2xs">{t("pullRequest.mergeMethod")}</span>
+            <Select
+              value={mergeMethod}
+              onValueChange={(value) => onMergeMethodChange(value as "merge" | "squash" | "rebase")}
+            >
+              <SelectTrigger aria-label={t("pullRequest.mergeMethod")} className="border-edge-2 bg-ink-950/60 text-bone h-7 flex-1 px-2 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="merge">merge</SelectItem>
+                <SelectItem value="squash">squash</SelectItem>
+                <SelectItem value="rebase">rebase</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <button
             type="button"
             onClick={onMerge}
@@ -980,6 +1319,18 @@ function PullPanel({
               <StatusPill tone={style.tone} className="ml-auto h-[19px] flex-none px-2 text-2xs">
                 {style.label}
               </StatusPill>
+              {row.state === "pending" ? (
+                <button
+                  type="button"
+                  disabled={removeReviewerMutation.isPending}
+                  onClick={() => removeReviewerMutation.mutate(row.user.id)}
+                  aria-label={t("pullRequest.removeReviewer")}
+                  title={t("pullRequest.removeReviewer")}
+                  className="text-muted-2 hover:text-rose-2 flex-none text-xs disabled:opacity-50"
+                >
+                  ×
+                </button>
+              ) : null}
             </li>
           );
         })}
@@ -1036,6 +1387,20 @@ function PullPanel({
           ) : null}
         </ul>
       ) : null}
+      <div className="mt-2.5">
+        <MarkdownComposer
+          value={reviewComment}
+          onChange={onReviewCommentChange}
+          onSubmit={() => {}}
+          placeholder={t("pullRequest.reviewCommentPlaceholder")}
+          sendLabel={t("pullRequest.approve")}
+          hideSubmit
+          repoId={repoId}
+          repoPath={repoPath}
+          hint={t("pullRequest.reviewCommentHint")}
+          textareaClassName="text-xs"
+        />
+      </div>
       <div className="mt-2.5 flex flex-col gap-[5px]">
         <button
           type="button"
