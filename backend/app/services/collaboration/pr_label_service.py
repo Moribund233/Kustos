@@ -8,14 +8,14 @@ from app.models.repository import Repository
 from app.models.pull_request import PullRequest
 from app.models.pr_label import PRLabel
 from app.core.exception import NotFoundException, ConflictException
-from app.utils.db_utils import get_or_404
+from app.utils.db_utils import get_or_404, number_matches
 from app.utils.response_builder import build_label_response, build_pr_response
 
 
 async def _get_pr_with_labels_or_404(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
 ) -> PullRequest:
     """
     获取 PR 并预加载 pr_labels 关系
@@ -28,7 +28,7 @@ async def _get_pr_with_labels_or_404(
         .options(selectinload(PullRequest.pr_labels))
         .filter(
             PullRequest.repository_id == repository_id,
-            PullRequest.pr_number == pr_number,
+            number_matches(PullRequest.pr_number, pr_number),
         )
     )
     pr = result.scalar_one_or_none()
@@ -118,7 +118,7 @@ async def delete_label(repo_id: uuid.UUID, label_id: uuid.UUID, db: AsyncSession
 
 async def add_label_to_pr(
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     label_id: uuid.UUID,
     db: AsyncSession,
 ) -> dict:
@@ -153,7 +153,7 @@ async def add_label_to_pr(
 
 async def remove_label_from_pr(
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     label_id: uuid.UUID,
     db: AsyncSession,
 ) -> dict:

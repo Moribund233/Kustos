@@ -43,7 +43,7 @@ export class PRDiffRequestError extends Error {
  * `["pulls", repo]` 前缀统一失效时两者一起刷新，语义与它们的数据来源一致。
  */
 export const prDiffKeys = {
-  diff: (repoId: string, number: number) => ["pulls", repoId, "diff", number] as const,
+  diff: (repoId: string, number: string) => ["pulls", repoId, "diff", number] as const,
 };
 
 /** 一个文件在 PR diff 里的完整呈现。 */
@@ -552,19 +552,19 @@ export function toPullRequestDiff(raw: unknown): PullRequestDiff {
 /**
  * 单个 PR 的整体 diff。
  *
- * 与 `usePullRequest` 同构：`repoId` 为空或编号非正时不发请求（桌面端要先把
+ * 与 `usePullRequest` 同构：`repoId` 为空或编号为空时不发请求（桌面端要先把
  * 本机工作副本对到服务端仓库），错误抛 `PRDiffRequestError` 交给界面的错误态。
  *
  * diff 可能很大而内容在 PR 的生命周期里基本不变（推新提交才会变），缓存窗口
  * 与详情页其它数据保持一致，避免一次会话里反复拉同一份文本。
  */
-export function usePullRequestDiff(repoId: string | null, number: number | null) {
+export function usePullRequestDiff(repoId: string | null, number: string | null) {
   const repo = repoId ?? "";
-  const prNumber = number ?? 0;
+  const prNumber = number ?? "";
 
   return useQuery({
     queryKey: prDiffKeys.diff(repo, prNumber),
-    enabled: repo !== "" && prNumber > 0,
+    enabled: repo !== "" && prNumber !== "",
     queryFn: async () => {
       const { data, error, response } = await api.GET(
         "/api/v1/repositories/{repo_id}/pull-requests/{pr_number}/diff",

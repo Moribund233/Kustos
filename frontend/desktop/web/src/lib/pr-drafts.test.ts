@@ -13,6 +13,9 @@ import {
   type ReviewDraft,
 } from "@/lib/pr-drafts";
 
+/** 32 位十六进制编号的测试替身。 */
+const H = (n: number) => n.toString(16).padStart(8, "0");
+
 /**
  * 本地评审草稿的存储测试。
  *
@@ -61,7 +64,7 @@ describe("addDraft / readDrafts 的往返", () => {
   it("写进去的草稿能原样读回来", () => {
     // 往返是这一层最基本的承诺：字段少一个，界面上就有一条意见挂不上行或没有时间。
     const storage = fakeStorage();
-    const scope = draftScope("i1", "repo-1", 42);
+    const scope = draftScope("i1", "repo-1", H(42));
     const now = new Date("2026-05-20T12:00:00.000Z");
 
     const written = addDraft(
@@ -88,7 +91,7 @@ describe("addDraft / readDrafts 的往返", () => {
   it("会话级评论（不挂行）的 lineNumber 是 null，且两条草稿的 id 不同", () => {
     // 走文件级的整体评价是正常用法，不该被"必须有行号"卡住。
     const storage = fakeStorage();
-    const scope = draftScope("i1", "repo-1", 42);
+    const scope = draftScope("i1", "repo-1", H(42));
 
     const list = addDraft(storage, scope, { filePath: "", lineNumber: null, content: "整体看没问题" });
     const after = addDraft(storage, scope, { filePath: "", lineNumber: null, content: "但测试少了" });
@@ -101,15 +104,15 @@ describe("addDraft / readDrafts 的往返", () => {
 
   it("没有键时读出来是空数组，不是 null", () => {
     // 界面直接 map 这个返回值，null 会让首次打开评审窗口就崩。
-    expect(readDrafts(fakeStorage(), draftScope("i1", "repo-1", 1))).toEqual([]);
+    expect(readDrafts(fakeStorage(), draftScope("i1", "repo-1", H(1)))).toEqual([]);
   });
 });
 
 describe("作用域隔离", () => {
   it("A 的草稿对 B 不可见", () => {
     const storage = fakeStorage();
-    const a = draftScope("i1", "repo-1", 1);
-    const b = draftScope("i1", "repo-1", 2);
+    const a = draftScope("i1", "repo-1", H(1));
+    const b = draftScope("i1", "repo-1", H(2));
 
     addDraft(storage, a, { filePath: "a.ts", lineNumber: 1, content: "只属于 A" });
     expect(readDrafts(storage, b)).toEqual([]);
@@ -120,8 +123,8 @@ describe("作用域隔离", () => {
     // 所有作用域共用同一个键，写 B 时如果直接 setItem(JSON.stringify(B))，
     // A 会静默消失，而用户只会发现自己的意见没了、也复现不出来。
     const storage = fakeStorage();
-    const a = draftScope("i1", "repo-1", 1);
-    const b = draftScope("i1", "repo-1", 2);
+    const a = draftScope("i1", "repo-1", H(1));
+    const b = draftScope("i1", "repo-1", H(2));
 
     addDraft(storage, a, { filePath: "a.ts", lineNumber: 1, content: "属于 A" });
     addDraft(storage, b, { filePath: "b.ts", lineNumber: 2, content: "属于 B" });
@@ -138,8 +141,8 @@ describe("作用域隔离", () => {
   it("不同实例即使用同一个仓库/编号也不共享草稿", () => {
     // 桌面端可以同时连多个实例，PR 编号是仓库内序号，撞号是常态。
     const storage = fakeStorage();
-    const one = draftScope("i1", "repo-1", 42);
-    const two = draftScope("i2", "repo-1", 42);
+    const one = draftScope("i1", "repo-1", H(42));
+    const two = draftScope("i2", "repo-1", H(42));
 
     addDraft(storage, one, { filePath: "a.ts", lineNumber: 1, content: "实例一" });
     expect(readDrafts(storage, two)).toEqual([]);
@@ -369,13 +372,13 @@ describe("draftScope", () => {
   it("没有实例时用短横线占位，有实例时原样拼进去", () => {
     // 三段各自有意义：实例、仓库、仓库内编号。少写一段就会让不同实例的
     // 同名 PR 共享同一份草稿，用户会看到别人评审窗里的意见。
-    expect(draftScope(null, "r1", 42)).toBe("-|r1|42");
-    expect(draftScope("i1", "r1", 42)).toBe("i1|r1|42");
+    expect(draftScope(null, "r1", H(42))).toBe(`-|r1|${H(42)}`);
+    expect(draftScope("i1", "r1", H(42))).toBe(`i1|r1|${H(42)}`);
   });
 
-  it("空白实例 ID 也按没有实例处理，编号取整", () => {
+  it("空白实例 ID 也按没有实例处理", () => {
     // 空白串拼出的 ` |r1|42` 看不出缺了哪一段，排查时无从下手。
-    expect(draftScope("  ", "r1", 42)).toBe("-|r1|42");
-    expect(draftScope("i1", "r1", 42.9)).toBe("i1|r1|42");
+    expect(draftScope("  ", "r1", H(42))).toBe(`-|r1|${H(42)}`);
+    expect(draftScope("i1", "r1", H(42))).toBe(`i1|r1|${H(42)}`);
   });
 });

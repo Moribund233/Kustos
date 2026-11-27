@@ -8,6 +8,9 @@ import {
 } from "@/lib/pr-diff";
 import { diffStats, parseUnifiedDiff } from "@/lib/unified-diff";
 
+/** 32 位十六进制编号的测试替身。 */
+const H = (n: number) => n.toString(16).padStart(8, "0");
+
 /**
  * PR 整体 diff 的纯逻辑测试。
  *
@@ -457,9 +460,9 @@ describe("toPullRequestDiff 的统计兜底", () => {
 describe("prDiffKeys 与 PRDiffRequestError", () => {
   it("diff 键落在 pulls 缓存域里，按仓库与编号各自成槽", () => {
     // 与 PR 详情共享 `["pulls", repo]` 前缀：按仓库前缀统一失效时两者一起刷新。
-    expect(prDiffKeys.diff("repo-1", 3)).toEqual(["pulls", "repo-1", "diff", 3]);
-    expect(prDiffKeys.diff("repo-1", 3)).not.toEqual(prDiffKeys.diff("repo-1", 4));
-    expect(prDiffKeys.diff("repo-1", 3)).not.toEqual(prDiffKeys.diff("repo-2", 3));
+    expect(prDiffKeys.diff("repo-1", H(3))).toEqual(["pulls", "repo-1", "diff", H(3)]);
+    expect(prDiffKeys.diff("repo-1", H(3))).not.toEqual(prDiffKeys.diff("repo-1", H(4)));
+    expect(prDiffKeys.diff("repo-1", H(3))).not.toEqual(prDiffKeys.diff("repo-2", H(3)));
   });
 
   it("错误保留 HTTP 状态码供界面判定，且是 Error 实例", () => {

@@ -55,7 +55,7 @@ class LabelUpdateRequest(BaseModel):
 
 class LabelIssueRequest(BaseModel):
     """给 Issue 加/移标签的请求体。"""
-    issue_number: int = Field(..., gt=0, description="Issue 编号")
+    issue_number: str = Field(..., min_length=8, max_length=32, pattern=r"^[0-9a-f]+$", description="Issue 编号")
 
 
 @router.get("/{repo_id}/labels")

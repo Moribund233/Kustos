@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { InboxNotification } from "./inbox";
 import { approvalTarget, pendingApprovalNotifications } from "./notification-trigger";
 
+/** 32 位十六进制编号的测试替身。 */
+const H = (n: number) => n.toString(16).padStart(8, "0");
+
 /** 一条"什么都对"的待评审通知，各用例只覆盖自己关心的字段。 */
+
 function notification(patch: Partial<InboxNotification> = {}): InboxNotification {
   return {
     id: "n-1",
@@ -12,7 +16,8 @@ function notification(patch: Partial<InboxNotification> = {}): InboxNotification
     message: "改了三个文件",
     repositoryId: "repo-1",
     targetType: "pull_request",
-    targetId: "42",
+    targetId: "pr-uuid",
+    targetNumber: H(42),
     isRead: false,
     createdAt: null,
     ...patch,
@@ -21,7 +26,7 @@ function notification(patch: Partial<InboxNotification> = {}): InboxNotification
 
 describe("approvalTarget", () => {
   it("待评审的未读 PR 通知可以批准", () => {
-    expect(approvalTarget(notification())).toEqual({ repoId: "repo-1", number: 42 });
+    expect(approvalTarget(notification())).toEqual({ repoId: "repo-1", number: H(42) });
   });
 
   it("已读的通知不再弹：那是用户刚处理完的事", () => {
@@ -36,15 +41,15 @@ describe("approvalTarget", () => {
   it("缺仓库或编号时不给按钮：定位不到具体那一条", () => {
     expect(approvalTarget(notification({ repositoryId: null }))).toBeNull();
     expect(approvalTarget(notification({ repositoryId: "" }))).toBeNull();
-    expect(approvalTarget(notification({ targetId: null }))).toBeNull();
-    expect(approvalTarget(notification({ targetId: "" }))).toBeNull();
+    expect(approvalTarget(notification({ targetNumber: null }))).toBeNull();
+    expect(approvalTarget(notification({ targetNumber: "" }))).toBeNull();
   });
 
-  it("编号不是正整数时不猜：宁可没有按钮", () => {
-    expect(approvalTarget(notification({ targetId: "abc" }))).toBeNull();
-    expect(approvalTarget(notification({ targetId: "0" }))).toBeNull();
-    expect(approvalTarget(notification({ targetId: "-3" }))).toBeNull();
-    expect(approvalTarget(notification({ targetId: "4.5" }))).toBeNull();
+  it("编号不是十六进制时不猜：宁可没有按钮", () => {
+    expect(approvalTarget(notification({ targetNumber: "abc" }))).toBeNull();
+    expect(approvalTarget(notification({ targetNumber: "0" }))).toBeNull();
+    expect(approvalTarget(notification({ targetNumber: "-3" }))).toBeNull();
+    expect(approvalTarget(notification({ targetNumber: "4.5" }))).toBeNull();
   });
 });
 
@@ -53,7 +58,7 @@ describe("pendingApprovalNotifications", () => {
     const got = pendingApprovalNotifications([notification()], new Set());
     expect(got).toHaveLength(1);
     expect(got[0].repoId).toBe("repo-1");
-    expect(got[0].number).toBe(42);
+    expect(got[0].number).toBe(H(42));
   });
 
   it("弹过的同一 id 不再弹：否则每次轮询都会跳一条", () => {

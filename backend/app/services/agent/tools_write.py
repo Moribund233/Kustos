@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import re
 from typing import Any, Dict, Optional, Tuple
 
 from app.services.agent.tool_registry import SCOPE_WRITE, ToolContext, ToolSpec, register_tool
@@ -15,6 +16,12 @@ from app.services.agent.tool_registry import SCOPE_WRITE, ToolContext, ToolSpec,
 _P = "string"
 
 _LOADED = False
+
+
+def _tool_number(args: Dict[str, Any]) -> str:
+    """写工具里的 Issue/PR 编号：8-32 位十六进制，非法值返回空串。"""
+    number = str(args.get("number") or "").strip().lower()
+    return number if re.fullmatch(r"[0-9a-f]{8,32}", number) else ""
 
 
 # --------------------------- 处理器 ---------------------------
@@ -38,16 +45,16 @@ async def _comment_on_issue(ctx: ToolContext, args: Dict[str, Any]) -> Dict[str,
     if not body:
         return {"error": "body 为空"}
     return await create_issue_comment(
-        ctx.db, ctx.repository_id, int(args.get("number") or 0), ctx.user_id, body
+        ctx.db, ctx.repository_id, _tool_number(args), ctx.user_id, body
     )
 
 
 async def _set_priority(ctx: ToolContext, args: Dict[str, Any]) -> Dict[str, Any]:
     from app.services.collaboration.issue_service import update_issue
 
-    number = int(args.get("number") or 0)
+    number = _tool_number(args)
     priority = str(args.get("priority") or "").strip()
-    if number <= 0:
+    if not number:
         return {"error": "number 非法"}
     if priority not in ("low", "medium", "high", "critical"):
         return {"error": "priority 非法（low/medium/high/critical）"}
@@ -62,9 +69,9 @@ async def _apply_label(ctx: ToolContext, args: Dict[str, Any]) -> Dict[str, Any]
     from app.models.issue import Label
     from app.services.collaboration.issue_service import batch_add_labels
 
-    number = int(args.get("number") or 0)
+    number = _tool_number(args)
     label = str(args.get("label") or "").strip()
-    if number <= 0 or not label:
+    if not number or not label:
         return {"error": "number / label 必填"}
     row = (
         await ctx.db.execute(
@@ -87,7 +94,7 @@ async def _comment_on_pull_request(ctx: ToolContext, args: Dict[str, Any]) -> Di
     if not body:
         return {"error": "body 为空"}
     return await create_pr_comment(
-        ctx.db, ctx.repository_id, int(args.get("number") or 0), ctx.user_id, body
+        ctx.db, ctx.repository_id, _tool_number(args), ctx.user_id, body
     )
 
 
@@ -283,7 +290,7 @@ def load_write_tools() -> None:
         parameters={
             "type": "object",
             "properties": {
-                "number": {"type": "integer", "description": "Issue 编号"},
+                "number": {"type": _P, "description": "Issue 编号（支持短哈希）"},
                 "body": {"type": _P, "description": "评论内容"},
             },
             "required": ["number", "body"],
@@ -298,7 +305,7 @@ def load_write_tools() -> None:
         parameters={
             "type": "object",
             "properties": {
-                "number": {"type": "integer", "description": "PR 编号"},
+                "number": {"type": _P, "description": "PR 编号（支持短哈希）"},
                 "body": {"type": _P, "description": "评论内容"},
             },
             "required": ["number", "body"],
@@ -361,7 +368,7 @@ def load_write_tools() -> None:
         parameters={
             "type": "object",
             "properties": {
-                "number": {"type": "integer", "description": "Issue 编号"},
+                "number": {"type": _P, "description": "Issue 编号（支持短哈希）"},
                 "label": {"type": _P, "description": "标签名"},
             },
             "required": ["number", "label"],
@@ -376,7 +383,7 @@ def load_write_tools() -> None:
         parameters={
             "type": "object",
             "properties": {
-                "number": {"type": "integer", "description": "Issue 编号"},
+                "number": {"type": _P, "description": "Issue 编号（支持短哈希）"},
                 "priority": {"type": _P, "description": "low/medium/high/critical"},
             },
             "required": ["number", "priority"],

@@ -183,8 +183,8 @@ export function toBranchProtection(raw: unknown): BranchProtection {
  * 的键，否则同一状态在两次渲染里算出不同的 key，缓存直接失效。
  */
 export const prReviewKeys = {
-  reviewers: (repoId: string | null, number: number | null): readonly unknown[] =>
-    ["pr-reviewers", repoId ?? "", number ?? 0],
+  reviewers: (repoId: string | null, number: string | null): readonly unknown[] =>
+    ["pr-reviewers", repoId ?? "", number ?? ""],
   protection: (repoId: string | null, branch: string | null): readonly unknown[] =>
     ["branch-protection", repoId ?? "", branch ?? ""],
 };
@@ -242,14 +242,14 @@ async function toFailure(
 /* 查询                                                                */
 /* ------------------------------------------------------------------ */
 
-/** 某个 PR 被请求的评审人及其表态。`repoId` 为空或编号非正时不发请求。 */
-export function usePullRequestReviewers(repoId: string | null, number: number | null) {
+/** 某个 PR 被请求的评审人及其表态。`repoId` 为空或编号为空时不发请求。 */
+export function usePullRequestReviewers(repoId: string | null, number: string | null) {
   const repo = repoId ?? "";
-  const prNumber = number ?? 0;
+  const prNumber = number ?? "";
 
   return useQuery({
     queryKey: prReviewKeys.reviewers(repo, prNumber),
-    enabled: repo !== "" && prNumber > 0,
+    enabled: repo !== "" && prNumber !== "",
     queryFn: async () => {
       const { data, error, response } = await api.GET(
         "/api/v1/repositories/{repo_id}/pull-requests/{pr_number}/reviewers",
@@ -324,10 +324,10 @@ export interface PrCommentInput {
  * 成功后同时失效评论列表与详情：详情接口自带一份评论，只失效列表会让时间线
  * 停在旧内容上——用户以为自己刚发的意见丢了。
  */
-export function useCreatePrComment(repoId: string | null, number: number | null) {
+export function useCreatePrComment(repoId: string | null, number: string | null) {
   const qc = useQueryClient();
   const repo = repoId ?? "";
-  const prNumber = number ?? 0;
+  const prNumber = number ?? "";
 
   return useMutation({
     mutationFn: async (vars: PrCommentInput): Promise<PullRequestComment> => {
@@ -398,7 +398,7 @@ export interface PrReviewInput {
  */
 export async function submitPrReview(
   repoId: string,
-  number: number,
+  number: string,
   input: PrReviewInput,
 ): Promise<PullRequestReview> {
   const { data, error, response } = await api.POST(
@@ -414,9 +414,9 @@ export async function submitPrReview(
   return toPullRequestReview(data);
 }
 
-export function useCreatePrReview(repoId: string | null, number: number | null) {  const qc = useQueryClient();
+export function useCreatePrReview(repoId: string | null, number: string | null) {  const qc = useQueryClient();
   const repo = repoId ?? "";
-  const prNumber = number ?? 0;
+  const prNumber = number ?? "";
 
   return useMutation({
     mutationFn: async (vars: PrReviewInput): Promise<PullRequestReview> => {

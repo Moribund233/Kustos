@@ -8,6 +8,7 @@ import { matchRepository, useRepositories, useWorkingCopySlug } from "@/lib/repo
 import { useTrayLabels } from "@/lib/window";
 import { currentWindowRoute, onWindowRouteChange, type WindowRoute } from "@/lib/window-route";
 import { useDeeplinkNavigation } from "@/lib/deeplink";
+import { isHashNumber } from "@/lib/hash";
 import { useNotificationActions } from "@/lib/notifications";
 import { useReviewNotifications } from "@/lib/review-notifications";
 import { useOfflineCacheWriter } from "@/lib/offline-cache";
@@ -275,8 +276,8 @@ function MainShell({
   useNotificationActions((event) => {
     if (event.actionId !== "approve") return;
     const repoId = event.data.repoId ?? "";
-    const number = Number(event.data.number ?? "");
-    if (repoId === "" || !Number.isInteger(number) || number <= 0) {
+    const number = String(event.data.number ?? "");
+    if (repoId === "" || !isHashNumber(number)) {
       // 缺标识时什么都不做：猜一个 PR 去批准，比不动作危险得多。
       return;
     }

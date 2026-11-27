@@ -4,6 +4,7 @@ Issue 高级功能测试
 Issue 高级筛选
 Issue 批量操作
 """
+from tests.test_helpers import make_number
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -300,7 +301,7 @@ async def test_batch_update_issue_status(async_db: AsyncSession, async_test_repo
 
     result = await issue_service.batch_update_issues(
         async_db, async_test_repo.id, async_test_user.id,
-        issue_numbers=[1, 2],
+        issue_numbers=[make_number(1), make_number(2)],
         updates={"status": "closed"}
     )
 
@@ -308,8 +309,8 @@ async def test_batch_update_issue_status(async_db: AsyncSession, async_test_repo
     assert result["failed_count"] == 0
 
     # 验证状态已更新
-    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, 1)
-    updated_issue2 = await issue_service.get_issue(async_db, async_test_repo.id, 2)
+    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, make_number(1))
+    updated_issue2 = await issue_service.get_issue(async_db, async_test_repo.id, make_number(2))
     assert updated_issue1["status"] == "closed"
     assert updated_issue2["status"] == "closed"
 
@@ -322,7 +323,7 @@ async def test_batch_update_issue_assignee(async_db: AsyncSession, async_test_re
 
     result = await issue_service.batch_update_issues(
         async_db, async_test_repo.id, async_test_user.id,
-        issue_numbers=[1, 2],
+        issue_numbers=[make_number(1), make_number(2)],
         updates={"assignee_id": async_another_user.id}
     )
 
@@ -331,7 +332,7 @@ async def test_batch_update_issue_assignee(async_db: AsyncSession, async_test_re
     # 验证指派人已更新（通过数据库直接查询验证）
     from sqlalchemy import select
     from app.models.issue import Issue
-    stmt = select(Issue).filter(Issue.repository_id == async_test_repo.id, Issue.issue_number == 1)
+    stmt = select(Issue).filter(Issue.repository_id == async_test_repo.id, Issue.issue_number == make_number(1))
     result = await async_db.execute(stmt)
     updated_issue = result.scalar_one()
     assert updated_issue.assignee_id == async_another_user.id
@@ -345,13 +346,13 @@ async def test_batch_update_issue_priority(async_db: AsyncSession, async_test_re
 
     result = await issue_service.batch_update_issues(
         async_db, async_test_repo.id, async_test_user.id,
-        issue_numbers=[1, 2],
+        issue_numbers=[make_number(1), make_number(2)],
         updates={"priority": "high"}
     )
 
     assert result["updated_count"] == 2
 
-    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, 1)
+    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, make_number(1))
     assert updated_issue1["priority"] == "high"
 
 
@@ -364,13 +365,13 @@ async def test_batch_update_issue_labels(async_db: AsyncSession, async_test_repo
 
     result = await issue_service.batch_update_issues(
         async_db, async_test_repo.id, async_test_user.id,
-        issue_numbers=[1, 2],
+        issue_numbers=[make_number(1), make_number(2)],
         updates={"label_ids": [bug_label.id]}
     )
 
     assert result["updated_count"] == 2
 
-    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, 1)
+    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, make_number(1))
     assert len(updated_issue1["labels"]) == 1
     assert updated_issue1["labels"][0]["name"] == "bug"
 
@@ -383,7 +384,7 @@ async def test_batch_update_partial_failure(async_db: AsyncSession, async_test_r
 
     result = await issue_service.batch_update_issues(
         async_db, async_test_repo.id, async_test_user.id,
-        issue_numbers=[1, 999],  # 999 不存在
+        issue_numbers=[make_number(1), make_number(999)],  # 999 不存在
         updates={"status": "closed"}
     )
 
@@ -412,12 +413,12 @@ async def test_batch_close_issues(async_db: AsyncSession, async_test_repo: Repos
 
     result = await issue_service.batch_close_issues(
         async_db, async_test_repo.id, async_test_user.id,
-        issue_numbers=[1, 2]
+        issue_numbers=[make_number(1), make_number(2)]
     )
 
     assert result["closed_count"] == 2
 
-    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, 1)
+    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, make_number(1))
     assert updated_issue1["status"] == "closed"
 
 
@@ -429,12 +430,12 @@ async def test_batch_reopen_issues(async_db: AsyncSession, async_test_repo: Repo
 
     result = await issue_service.batch_reopen_issues(
         async_db, async_test_repo.id, async_test_user.id,
-        issue_numbers=[1, 2]
+        issue_numbers=[make_number(1), make_number(2)]
     )
 
     assert result["reopened_count"] == 2
 
-    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, 1)
+    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, make_number(1))
     assert updated_issue1["status"] == "open"
 
 
@@ -449,13 +450,13 @@ async def test_batch_add_labels(async_db: AsyncSession, async_test_repo: Reposit
 
     result = await issue_service.batch_add_labels(
         async_db, async_test_repo.id, async_test_user.id,
-        issue_numbers=[1, 2],
+        issue_numbers=[make_number(1), make_number(2)],
         label_ids=[bug_label.id, urgent_label.id]
     )
 
     assert result["updated_count"] == 2
 
-    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, 1)
+    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, make_number(1))
     assert len(updated_issue1["labels"]) == 2
 
 
@@ -469,11 +470,11 @@ async def test_batch_remove_labels(async_db: AsyncSession, async_test_repo: Repo
 
     result = await issue_service.batch_remove_labels(
         async_db, async_test_repo.id, async_test_user.id,
-        issue_numbers=[1, 2],
+        issue_numbers=[make_number(1), make_number(2)],
         label_ids=[bug_label.id]
     )
 
     assert result["updated_count"] == 2
 
-    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, 1)
+    updated_issue1 = await issue_service.get_issue(async_db, async_test_repo.id, make_number(1))
     assert len(updated_issue1["labels"]) == 0

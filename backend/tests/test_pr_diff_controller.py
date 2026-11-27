@@ -41,7 +41,7 @@ def create_commit(physical_path: str, ref: str, parents: list,
 
 
 def build_pr_repo(db, name: str, test_user):
-    """构造 main + feature/test 两分支并登记 PR（编号 1）"""
+    """构造 main + feature/test 两分支并登记 PR"""
     repo, physical_path = create_repo(db, name)
     base = create_commit(physical_path, "refs/heads/main", [], "README.md", b"# base\n", "base")
     head = create_commit(
@@ -63,7 +63,7 @@ class TestPRDiffEndpoint:
     def test_pr_diff(self, test_client: TestClient, db, test_user):
         repo, physical_path, pr = build_pr_repo(db, "pr-diff", test_user)
 
-        response = test_client.get(f"/api/v1/repositories/{repo.id}/pull-requests/1/diff")
+        response = test_client.get(f"/api/v1/repositories/{repo.id}/pull-requests/{pr.pr_number}/diff")
         assert response.status_code == 200, response.text
         data = response.json()
 
@@ -78,31 +78,31 @@ class TestPRDiffEndpoint:
         assert data["stats"]["files_changed"] == 2
 
     def test_pr_file_diff(self, test_client: TestClient, db, test_user):
-        repo, _, _ = build_pr_repo(db, "pr-file-diff", test_user)
+        repo, _, pr = build_pr_repo(db, "pr-file-diff", test_user)
 
         response = test_client.get(
-            f"/api/v1/repositories/{repo.id}/pull-requests/1/diff/README.md"
+            f"/api/v1/repositories/{repo.id}/pull-requests/{pr.pr_number}/diff/README.md"
         )
         assert response.status_code == 200, response.text
         assert "README.md" in response.json()["diff"]
 
     def test_pr_diff_not_found(self, test_client: TestClient, db):
         repo, _ = create_repo(db, "pr-diff-404")
-        response = test_client.get(f"/api/v1/repositories/{repo.id}/pull-requests/99/diff")
+        response = test_client.get(f"/api/v1/repositories/{repo.id}/pull-requests/{'f' * 32}/diff")
         assert response.status_code == 404
 
     def test_pr_diff_missing_source_branch(self, test_client: TestClient, db, test_user):
         repo, physical_path = create_repo(db, "pr-diff-missing")
         create_commit(physical_path, "refs/heads/main", [], "README.md", b"# base\n", "base")
         # 不创建 source_branch=feature/test → 明确 400
-        create_test_pr(db, repo_id=repo.id, pr_number=1, title="Test PR", author_id=test_user.id)
+        pr = create_test_pr(db, repo_id=repo.id, pr_number=1, title="Test PR", author_id=test_user.id)
 
-        response = test_client.get(f"/api/v1/repositories/{repo.id}/pull-requests/1/diff")
+        response = test_client.get(f"/api/v1/repositories/{repo.id}/pull-requests/{pr.pr_number}/diff")
         assert response.status_code == 400
         assert "pr_source_branch_not_found" in response.text or response.status_code == 400
 
     def test_pr_diff_repo_not_found(self, test_client: TestClient):
         response = test_client.get(
-            "/api/v1/repositories/00000000-0000-0000-0000-000000000000/pull-requests/1/diff"
+            f"/api/v1/repositories/00000000-0000-0000-0000-000000000000/pull-requests/{'f' * 32}/diff"
         )
         assert response.status_code == 404

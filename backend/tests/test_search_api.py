@@ -3,6 +3,7 @@
 
 验证搜索控制器层的所有端点
 """
+from tests.test_helpers import make_number
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -105,7 +106,7 @@ class TestGlobalSearchAPI:
         repo = self._create_repo(db, test_user, "issue-search-repo")
         issue = Issue(
             repository_id=repo.id,
-            issue_number=1,
+            issue_number=make_number(1),
             title="Fix cleanup logic",
             description="cleanup the temp files",
             author_id=test_user.id,
@@ -122,7 +123,7 @@ class TestGlobalSearchAPI:
         data = response.json()
         assert len(data["issues"]) == 1
         hit = data["issues"][0]
-        assert hit["issue_number"] == 1
+        assert hit["issue_number"] == make_number(1)
         assert hit["title"] == "Fix cleanup logic"
         assert hit["repository_path"] == f"{test_user.username}/issue-search-repo"
 
@@ -130,7 +131,7 @@ class TestGlobalSearchAPI:
         repo = self._create_repo(db, test_user, "pr-search-repo")
         pr = PullRequest(
             repository_id=repo.id,
-            pr_number=1,
+            pr_number=make_number(1),
             title="Add graphql endpoint",
             description="expose graphql",
             source_branch="feat/graphql",
@@ -149,7 +150,7 @@ class TestGlobalSearchAPI:
         data = response.json()
         assert len(data["pull_requests"]) == 1
         hit = data["pull_requests"][0]
-        assert hit["pr_number"] == 1
+        assert hit["pr_number"] == make_number(1)
         assert hit["repository_name"] == "pr-search-repo"
 
     def test_global_search_private_repo_excluded(self, test_client: TestClient, auth_headers: dict, db, test_user, admin_user):

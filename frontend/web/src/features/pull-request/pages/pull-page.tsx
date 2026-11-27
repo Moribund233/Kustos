@@ -34,6 +34,7 @@ import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import { formatRelative } from "@/lib/datetime/format";
 import { isBackendOutage } from "@/lib/api/outage";
+import { isHashNumber, shortHash } from "@/lib/hash";
 import { Markdown } from "@/lib/markdown/markdown";
 import { useAuthStore } from "@/stores/auth-store";
 import { useRepoStore } from "@/stores/repo-store";
@@ -145,8 +146,8 @@ export function PullPage() {
 
   const repoId = repo?.id ?? null;
   const rawPr = searchParams.get("pr");
-  const prNumber = rawPr !== null && /^\d+$/.test(rawPr) ? Number(rawPr) : null;
-  const prLabel = prNumber !== null ? `#${prNumber}` : "";
+  const prNumber = rawPr !== null && isHashNumber(rawPr) ? rawPr : null;
+  const prLabel = prNumber !== null ? `#${shortHash(prNumber)}` : "";
 
   // PR 列表：空态回落第一条，同时供页头「切换 PR」使用
   const listQuery = useApiQuery<PrListResponse>({
@@ -488,7 +489,7 @@ export function PullPage() {
   useEffect(() => {
     if (prNumber !== null || !listQuery.data) return;
     const first = listQuery.data.items?.[0];
-    if (first) setSearchParams({ pr: String(first.pr_number) }, { replace: true });
+    if (first) setSearchParams({ pr: first.pr_number }, { replace: true });
   }, [prNumber, listQuery.data, setSearchParams]);
 
   if (!repo) {
@@ -865,7 +866,7 @@ export function PullPage() {
             onOpenChange={setSwitchOpen}
             items={listQuery.data?.items ?? []}
             current={prNumber}
-            onPick={(number) => setSearchParams({ pr: String(number) })}
+            onPick={(number) => setSearchParams({ pr: number })}
           />
         </>
       ) : null}
@@ -1033,7 +1034,7 @@ interface PullPanelProps {
   onMergeMethodChange: (method: "merge" | "squash" | "rebase") => void;
   repoId: string;
   repoPath: string;
-  prNumber: number;
+  prNumber: string;
   reviewPending: boolean;
   mergePending: boolean;
   reviewComment: string;
@@ -1114,7 +1115,7 @@ function PullPanel({
     },
   );
 
-  const unlinkMutation = useApiMutation<unknown, number>(
+  const unlinkMutation = useApiMutation<unknown, string>(
     async (issueNumber) => {
       const res = await api.DELETE(
         "/api/v1/repositories/{repo_id}/pull-requests/{pr_number}/issues/{issue_number}",
@@ -1182,7 +1183,7 @@ function PullPanel({
               >
                 <span className="text-bone-2 text-xs leading-snug">{issue.title}</span>
                 <span className="text-faint text-2xs">
-                  <span className="font-mono">#{issue.issue_number}</span> · {issue.status}
+                  <span className="font-mono" title={issue.issue_number}>#{shortHash(issue.issue_number)}</span> · {issue.status}
                   {issue.closes_on_merge ? t("pullRequest.closesOnMergeShort") : ""}
                 </span>
               </Link>
@@ -1190,8 +1191,8 @@ function PullPanel({
                 type="button"
                 disabled={unlinkMutation.isPending}
                 onClick={() => unlinkMutation.mutate(issue.issue_number)}
-                aria-label={t("pullRequest.unlinkIssue", { number: issue.issue_number })}
-                title={t("pullRequest.unlinkIssue", { number: issue.issue_number })}
+                aria-label={t("pullRequest.unlinkIssue", { number: shortHash(issue.issue_number) })}
+                title={t("pullRequest.unlinkIssue", { number: shortHash(issue.issue_number) })}
                 className="text-muted-2 hover:text-rose-2 flex-none text-xs disabled:opacity-50"
               >
                 ×

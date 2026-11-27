@@ -19,7 +19,8 @@ from app.utils.response_builder import (
     build_pagination_response
 )
 import uuid
-from app.utils.db_utils import paginate, get_next_sequence_number, get_issue_or_404
+from app.models.uuid7 import generate_uuid7
+from app.utils.db_utils import paginate, derive_collab_number, get_issue_or_404, number_matches
 from app.services.realtime.event_service import broadcast_issue_created
 from app.services.realtime.room_service import RoomService
 from app.services.repository.activity_service import try_record_activity
@@ -166,7 +167,7 @@ async def list_issues_for_user(
 async def get_issue(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     include_details: bool = False
 ) -> dict:
     """
@@ -185,7 +186,7 @@ async def get_issue(
     # selectinload 在异步会话中比 joinedload 更可靠
     stmt = select(Issue).filter(
         Issue.repository_id == repository_id,
-        Issue.issue_number == issue_number
+        number_matches(Issue.issue_number, issue_number)
     )
 
     # 预加载关联数据
@@ -196,13 +197,13 @@ async def get_issue(
             selectinload(Issue.comments).selectinload(IssueComment.author)
         )
 
-    result = await db.execute(stmt)
-    issue = result.scalar_one_or_none()
+    result = await db.execute(stmt.limit(2))
+    issues = result.unique().scalars().all()
 
-    if not issue:
+    if len(issues) != 1:
         raise NotFoundException(detail="Issue not found", error_code="issue_not_found")
 
-    return build_issue_response(issue, include_details=include_details)
+    return build_issue_response(issues[0], include_details=include_details)
 
 
 async def create_issue(
@@ -237,13 +238,13 @@ async def create_issue(
     if priority not in ["low", "medium", "high", "critical"]:
         raise ValidationException(detail="Invalid priority", error_code="issue_invalid_priority")
 
-    # 生成 Issue 编号
-    issue_number = await get_next_sequence_number(
-        db, Issue, "issue_number", {"repository_id": repository_id}
-    )
+    # 编号由实体 UUID 派生：先定 id，再算 32 位十六进制编号
+    entity_id = generate_uuid7()
+    issue_number = derive_collab_number(entity_id)
 
     # 创建 Issue
     issue = Issue(
+        id=entity_id,
         repository_id=repository_id,
         issue_number=issue_number,
         title=title.strip(),
@@ -415,7 +416,7 @@ async def batch_update_issues(
     db: AsyncSession,
     repository_id: uuid.UUID,
     user_id: uuid.UUID,
-    issue_numbers: List[int],
+    issue_numbers: List[str],
     updates: Dict[str, Any]
 ) -> Dict[str, Any]:
     """
@@ -492,7 +493,7 @@ async def batch_close_issues(
     db: AsyncSession,
     repository_id: uuid.UUID,
     user_id: uuid.UUID,
-    issue_numbers: List[int]
+    issue_numbers: List[str]
 ) -> Dict[str, Any]:
     """
     批量关闭 Issue
@@ -542,7 +543,7 @@ async def batch_reopen_issues(
     db: AsyncSession,
     repository_id: uuid.UUID,
     user_id: uuid.UUID,
-    issue_numbers: List[int]
+    issue_numbers: List[str]
 ) -> Dict[str, Any]:
     """
     批量重新打开 Issue
@@ -592,7 +593,7 @@ async def batch_add_labels(
     db: AsyncSession,
     repository_id: uuid.UUID,
     user_id: uuid.UUID,
-    issue_numbers: List[int],
+    issue_numbers: List[str],
     label_ids: List[uuid.UUID]
 ) -> Dict[str, Any]:
     """
@@ -648,7 +649,7 @@ async def batch_remove_labels(
     db: AsyncSession,
     repository_id: uuid.UUID,
     user_id: uuid.UUID,
-    issue_numbers: List[int],
+    issue_numbers: List[str],
     label_ids: List[uuid.UUID]
 ) -> Dict[str, Any]:
     """
@@ -703,7 +704,7 @@ async def batch_remove_labels(
 async def update_issue(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     user_id: uuid.UUID,
     title: Optional[str] = None,
     description: Optional[str] = None,
@@ -782,7 +783,7 @@ async def update_issue(
 async def close_issue(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     user_id: uuid.UUID
 ) -> dict:
     """
@@ -834,7 +835,7 @@ async def close_issue(
 async def reopen_issue(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     user_id: uuid.UUID
 ) -> dict:
     """
@@ -879,7 +880,7 @@ async def reopen_issue(
 async def create_issue_comment(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     author_id: uuid.UUID,
     content: str
 ) -> dict:
@@ -947,7 +948,7 @@ async def create_issue_comment(
 async def list_issue_comments(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    issue_number: int
+    issue_number: str
 ) -> List[dict]:
     """
     获取 Issue 评论列表
@@ -1127,7 +1128,7 @@ async def delete_label(
 async def add_label_to_issue(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     label_id: uuid.UUID,
     user_id: uuid.UUID
 ) -> dict:
@@ -1193,7 +1194,7 @@ async def add_label_to_issue(
 async def remove_label_from_issue(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     label_id: uuid.UUID,
     user_id: uuid.UUID
 ) -> dict:

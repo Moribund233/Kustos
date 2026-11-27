@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
+import { shortHash } from "@/lib/hash";
 import { useRepoStore } from "@/stores/repo-store";
 
 /** GET /branches 的列表项（分支名 + 保护标志）。 */
@@ -81,7 +82,7 @@ function PullRequestForm({
     setSourceBranch((prev) => prev || candidate);
   }, [defaultBranch, branchesQuery.data]);
 
-  const createMutation = useApiMutation<number, void>(
+  const createMutation = useApiMutation<string, void>(
     async () => {
       const res = await api.POST("/api/v1/repositories/{repo_id}/pull-requests", {
         params: { path: { repo_id: repoId } },
@@ -96,13 +97,13 @@ function PullRequestForm({
         const detail = (res.error as { detail?: string }).detail;
         throw new Error(detail ?? t("pullRequest.createFailed"));
       }
-      const payload = res.data as { pr_number?: number } | undefined;
+      const payload = res.data as { pr_number?: string } | undefined;
       if (!payload?.pr_number) throw new Error(t("pullRequest.missingNumber"));
       return payload.pr_number;
     },
     {
       onSuccess: (prNumber) => {
-        toast.success(t("pullRequest.created", { number: prNumber }));
+        toast.success(t("pullRequest.created", { number: shortHash(prNumber) }));
         void queryClient.invalidateQueries({ queryKey: ["pull-requests", repoId] });
         navigate(`${repoPath ? `/${repoPath}` : ""}/pull-requests?pr=${prNumber}`);
       },

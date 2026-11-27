@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@kustos/api";
+import { isHashNumber } from "./hash";
 
 /**
  * Issue 面的数据层。
@@ -36,8 +37,8 @@ export const DEFAULT_PAGE_SIZE = 20;
 export const issuesKeys = {
   /** 某个仓库下的某一页 Issue。筛选条件进 key：切换分段应该各自命中缓存。 */
   list: (repoId: string, query: IssueQueryKey) => ["issues", repoId, "list", query] as const,
-  detail: (repoId: string, number: number) => ["issues", repoId, "detail", number] as const,
-  comments: (repoId: string, number: number) => ["issues", repoId, "comments", number] as const,
+  detail: (repoId: string, number: string) => ["issues", repoId, "detail", number] as const,
+  comments: (repoId: string, number: string) => ["issues", repoId, "comments", number] as const,
 };
 
 /** 列表缓存键的可序列化形态（`null` 表示不筛该字段）。 */
@@ -76,7 +77,7 @@ export interface IssueComment {
 /** Issue 侧关联的 PR 摘要（`build_issue_pull_request_response`）。 */
 export interface LinkedPullRequestSummary {
   id: string;
-  number: number;
+  number: string;
   title: string;
   status: string;
   sourceBranch: string;
@@ -94,8 +95,8 @@ export interface LinkedPullRequestSummary {
  */
 export interface Issue {
   id: string;
-  /** 仓库内编号（服务端 `issue_number`）。缺失时为 0，界面不可跳转。 */
-  number: number;
+  /** 仓库内编号（服务端 `issue_number`，32 位十六进制）。缺失时界面不可跳转。 */
+  number: string;
   title: string;
   description: string | null;
   /** open / closed，原样透传服务端取值。 */
@@ -234,6 +235,11 @@ function asId(value: unknown): string {
   return "";
 }
 
+/** 读编号：只收 8-32 位十六进制，其余按"没有值"处理。 */
+function asHash(value: unknown): string {
+  return typeof value === "string" && isHashNumber(value) ? value.toLowerCase() : "";
+}
+
 /** 数组字段；不是数组时按空列表处理。 */
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
@@ -314,8 +320,8 @@ export function toLinkedPullRequest(raw: unknown): LinkedPullRequestSummary | nu
   const link = asRecord<RawLinkedPr>(raw);
   if (!link) return null;
 
-  const number = asInt(link.pr_number, 0);
-  if (number <= 0) return null;
+  const number = asHash(link.pr_number);
+  if (number === "") return null;
 
   return {
     id: asId(link.id),
@@ -343,7 +349,7 @@ export function toIssue(raw: unknown): Issue {
 
   return {
     id: asId(issue.id),
-    number: asInt(issue.issue_number, 0),
+    number: asHash(issue.issue_number),
     title: asString(issue.title),
     description: asNullableString(issue.description),
     status: asString(issue.status),
@@ -440,13 +446,13 @@ export function useIssues(repoId: string | null, filter: IssueFilter = {}) {
 }
 
 /** 单个 Issue 的详情（服务端已附带评论、关闭者与关联 PR）。 */
-export function useIssue(repoId: string | null, number: number | null) {
+export function useIssue(repoId: string | null, number: string | null) {
   const repo = repoId ?? "";
-  const issueNumber = number ?? 0;
+  const issueNumber = number ?? "";
 
   return useQuery({
     queryKey: issuesKeys.detail(repo, issueNumber),
-    enabled: repo !== "" && issueNumber > 0,
+    enabled: repo !== "" && issueNumber !== "",
     queryFn: async () => {
       const { data, error, response } = await api.GET(
         "/api/v1/repositories/{repo_id}/issues/{issue_number}",
@@ -462,13 +468,13 @@ export function useIssue(repoId: string | null, number: number | null) {
 }
 
 /** 某个 Issue 的评论列表（评论面板单独刷新时用；详情接口已自带一份）。 */
-export function useIssueComments(repoId: string | null, number: number | null) {
+export function useIssueComments(repoId: string | null, number: string | null) {
   const repo = repoId ?? "";
-  const issueNumber = number ?? 0;
+  const issueNumber = number ?? "";
 
   return useQuery({
     queryKey: issuesKeys.comments(repo, issueNumber),
-    enabled: repo !== "" && issueNumber > 0,
+    enabled: repo !== "" && issueNumber !== "",
     queryFn: async () => {
       const { data, error, response } = await api.GET(
         "/api/v1/repositories/{repo_id}/issues/{issue_number}/comments",

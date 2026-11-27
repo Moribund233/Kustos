@@ -506,7 +506,7 @@ export interface paths {
         };
         /**
          * Get Email Status Endpoint
-         * @description 邮件能力状态（仅管理员，只读）：SMTP 是否配置及链接站点地址，不含凭据。
+         * @description 邮件能力状态（仅管理员，只读）：SMTP 配置形态与凭据是否已填，不含凭据明文。
          */
         get: operations["get_email_status_endpoint_api_app_email_status_get"];
         put?: never;
@@ -1254,7 +1254,7 @@ export interface paths {
         put?: never;
         /**
          * Reset Password
-         * @description 用邮件链接里的令牌设置新密码；令牌一次性、一小时内有效。
+         * @description 用邮件中的验证码设置新密码；验证码一次性、一小时内有效。
          */
         post: operations["reset_password_api_v1_auth_reset_password_post"];
         delete?: never;
@@ -1274,7 +1274,7 @@ export interface paths {
         put?: never;
         /**
          * Verify Email
-         * @description 用邮件链接里的令牌完成邮箱验证。
+         * @description 用邮件中的验证码完成邮箱验证。
          */
         post: operations["verify_email_api_v1_auth_verify_email_post"];
         delete?: never;
@@ -6572,7 +6572,7 @@ export interface components {
              * Issue Numbers
              * @description Issue 编号列表
              */
-            issue_numbers: number[];
+            issue_numbers: string[];
         };
         /**
          * BatchLabelsRequest
@@ -6583,7 +6583,7 @@ export interface components {
              * Issue Numbers
              * @description Issue 编号列表
              */
-            issue_numbers: number[];
+            issue_numbers: string[];
             /**
              * Label Ids
              * @description 标签ID列表
@@ -6599,7 +6599,7 @@ export interface components {
              * Issue Numbers
              * @description Issue 编号列表
              */
-            issue_numbers: number[];
+            issue_numbers: string[];
             /**
              * Updates
              * @description 更新字段
@@ -6828,6 +6828,12 @@ export interface components {
              * @description 模型名（可选覆盖）
              */
             model?: string | null;
+            /**
+             * Budget Tier
+             * @description 作业档位：standard / quick
+             * @default standard
+             */
+            budget_tier: string;
         };
         /** CreateNotificationRequest */
         CreateNotificationRequest: {
@@ -7386,7 +7392,7 @@ export interface components {
              * Pr Number
              * @description 同仓库内的 PR 编号
              */
-            pr_number: number;
+            pr_number: string;
             /**
              * Closes On Merge
              * @description 该 PR 合并时自动关闭此 Issue
@@ -7473,7 +7479,7 @@ export interface components {
              * Issue Number
              * @description Issue 编号
              */
-            issue_number: number;
+            issue_number: string;
         };
         /**
          * LabelUpdateRequest
@@ -7827,7 +7833,7 @@ export interface components {
              * Issue Number
              * @description 同仓库内的 Issue 编号
              */
-            issue_number: number;
+            issue_number: string;
             /**
              * Closes On Merge
              * @description 合并 PR 时自动关闭该 Issue
@@ -8074,7 +8080,7 @@ export interface components {
         ResetPasswordRequest: {
             /**
              * Token
-             * @description 邮件链接中的一次性令牌
+             * @description 邮件中的一次性验证码
              */
             token: string;
             /**
@@ -8526,7 +8532,7 @@ export interface components {
         VerifyEmailRequest: {
             /**
              * Token
-             * @description 邮件链接中的一次性令牌
+             * @description 邮件中的一次性验证码
              */
             token: string;
         };
@@ -13362,7 +13368,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13394,7 +13400,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13430,7 +13436,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13462,7 +13468,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13498,7 +13504,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13530,7 +13536,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13566,7 +13572,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13602,7 +13608,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13634,7 +13640,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
                 file_path: string;
             };
             cookie?: never;
@@ -13667,7 +13673,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13699,7 +13705,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13735,8 +13741,8 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
-                issue_number: number;
+                pr_number: string;
+                issue_number: string;
             };
             cookie?: never;
         };
@@ -13768,7 +13774,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13800,7 +13806,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
             };
             cookie?: never;
         };
@@ -13836,7 +13842,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
                 reviewer_id: string;
             };
             cookie?: never;
@@ -14007,7 +14013,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
                 label_id: string;
             };
             cookie?: never;
@@ -14040,7 +14046,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                pr_number: number;
+                pr_number: string;
                 label_id: string;
             };
             cookie?: never;
@@ -14743,7 +14749,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                issue_number: number;
+                issue_number: string;
             };
             cookie?: never;
         };
@@ -14775,7 +14781,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                issue_number: number;
+                issue_number: string;
             };
             cookie?: never;
         };
@@ -14811,7 +14817,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                issue_number: number;
+                issue_number: string;
             };
             cookie?: never;
         };
@@ -14843,7 +14849,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                issue_number: number;
+                issue_number: string;
             };
             cookie?: never;
         };
@@ -14875,7 +14881,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                issue_number: number;
+                issue_number: string;
             };
             cookie?: never;
         };
@@ -14907,7 +14913,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                issue_number: number;
+                issue_number: string;
             };
             cookie?: never;
         };
@@ -14943,7 +14949,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                issue_number: number;
+                issue_number: string;
             };
             cookie?: never;
         };
@@ -14975,7 +14981,7 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                issue_number: number;
+                issue_number: string;
             };
             cookie?: never;
         };
@@ -15011,8 +15017,8 @@ export interface operations {
             header?: never;
             path: {
                 repo_id: string;
-                issue_number: number;
-                pr_number: number;
+                issue_number: string;
+                pr_number: string;
             };
             cookie?: never;
         };

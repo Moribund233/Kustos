@@ -1,25 +1,27 @@
 /**
  * 窗口路由：决定当前这个窗口显示什么内容。
  *
- * 为什么不靠全局状态：多窗口下全局状态由"最后写入者"胜出——主窗口打开 PR #1
- * 的评审窗之后，再点 PR #2 的"在窗口中打开"，全局变量会变成 2，于是两个窗口
- * 都显示 #2。内容标识必须随窗口自己走，也就是放在它自己的 URL 里。
+ * 为什么不靠全局状态：多窗口下全局状态由"最后写入者"胜出——主窗口打开某个 PR
+ * 的评审窗之后，再点另一个 PR 的"在窗口中打开"，全局变量会被后者覆盖，于是两个
+ * 窗口都显示同一个 PR。内容标识必须随窗口自己走，也就是放在它自己的 URL 里。
  *
- * 片段形如 `#/review/42`（评审窗显示某个 PR）或 `#/review`（评审窗还没指定
- * PR，例如从托盘直接唤出）。片段不参与服务端路径匹配，因此不会影响 bridge 的
- * 同源与白名单判定。
+ * 片段形如 `#/review/<repoId>|<哈希>`（评审窗显示某个 PR）或 `#/review`（评审窗
+ * 还没指定 PR，例如从托盘直接唤出）。片段不参与服务端路径匹配，因此不会影响
+ * bridge 的同源与白名单判定。
  */
+
+import { isHashNumber } from "./hash";
 
 /** 当前窗口要显示的内容。 */
 export type WindowRoute =
   | { kind: "main" }
-  | { kind: "review"; prNumber: number | null; repoId: string | null };
+  | { kind: "review"; prNumber: string | null; repoId: string | null };
 
 /**
  * 评审窗片段里仓库与编号的分隔符。
  *
- * 为什么要带仓库：PR 编号只在单个仓库内唯一，`#/review/3` 本身不足以定位
- * 一个 PR——用户可能同时在三个仓库里都有 #3。窗口是在某个仓库的列表里被
+ * 为什么要带仓库：PR 编号只在单个仓库内唯一，光有哈希不足以定位一个 PR——
+ * 用户可能同时在三个仓库里看到同一个短哈希。窗口是在某个仓库的列表里被
  * 打开的，那个仓库必须跟着窗口一起走。
  *
  * 用 `|` 而不是 `/`：片段按 `/` 切段，`|` 在 Go 侧会被 `url.PathEscape`
@@ -56,15 +58,15 @@ export function parseWindowRoute(hash: string): WindowRoute {
   const repoId = sep >= 0 ? decoded.slice(0, sep) : "";
   const numberText = sep >= 0 ? decoded.slice(sep + 1) : decoded;
 
-  const prNumber = Number(numberText);
-  // 编号必须是正整数：解析失败时退回"未选中 PR"，而不是显示一个不存在的 PR。
-  if (!Number.isInteger(prNumber) || prNumber <= 0) return { kind: "review", prNumber: null, repoId: null };
+  // 只认十六进制编号：解析失败时退回"未选中 PR"，而不是显示一个不存在的 PR。
+  if (!isHashNumber(numberText)) return { kind: "review", prNumber: null, repoId: null };
+  const prNumber = numberText.toLowerCase();
 
   return { kind: "review", prNumber, repoId: repoId === "" ? null : repoId };
 }
 
 /** 把仓库与编号拼成片段里的路由值；与 `parseWindowRoute` 互为逆运算。 */
-export function reviewRouteValue(repoId: string, prNumber: number): string {
+export function reviewRouteValue(repoId: string, prNumber: string): string {
   return `${repoId}${ROUTE_SEPARATOR}${prNumber}`;
 }
 

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { api } from "@/lib/api/client";
 import { useApiMutation } from "@/lib/api/hooks";
+import { isHashNumber, shortHash } from "@/lib/hash";
 import { Markdown } from "@/lib/markdown/markdown";
 
 import type { PrComment, PrDetail, PrLabel, PrListItem } from "../lib/types";
@@ -37,8 +38,8 @@ export function SwitchPullRequestDialog({
   onPick,
 }: OpenProps & {
   items: PrListItem[];
-  current: number | null;
-  onPick: (number: number) => void;
+  current: string | null;
+  onPick: (number: string) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -62,7 +63,7 @@ export function SwitchPullRequestDialog({
                 }}
                 className="border-edge-1 flex w-full items-center gap-2 border-b py-2.5 text-left last:border-b-0"
               >
-                <span className="text-muted-2 font-mono text-xs">#{item.pr_number}</span>
+                <span className="text-muted-2 font-mono text-xs" title={item.pr_number}>#{shortHash(item.pr_number)}</span>
                 <span className="text-bone-2 min-w-0 flex-1 truncate text-xs">{item.title}</span>
                 {item.pr_number === current ? (
                   <span className="text-amber-2 flex-none text-2xs">✓</span>
@@ -149,7 +150,7 @@ export function EditPullRequestDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[560px]">
         <DialogHeader>
-          <DialogTitle>{t("pullRequest.editTitle", { number: pr.pr_number })}</DialogTitle>
+          <DialogTitle>{t("pullRequest.editTitle", { number: shortHash(pr.pr_number) })}</DialogTitle>
           <DialogDescription>{t("pullRequest.editHint")}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
@@ -231,7 +232,7 @@ export function LineCommentDialog({
   comments: PrComment[];
   repoId: string;
   repoPath: string;
-  prNumber: number;
+  prNumber: string;
   onPosted: () => void;
 }) {
   const { t } = useTranslation();
@@ -351,7 +352,7 @@ export function LinkIssueDialog({
   onLinked,
 }: OpenProps & {
   repoId: string;
-  prNumber: number;
+  prNumber: string;
   onLinked: () => void;
 }) {
   const { t } = useTranslation();
@@ -361,8 +362,8 @@ export function LinkIssueDialog({
     if (!open) setNumber("");
   }, [open]);
 
-  const issueNumber = Number(number);
-  const valid = /^\d+$/.test(number) && issueNumber > 0;
+  const issueNumber = number.trim().toLowerCase();
+  const valid = isHashNumber(issueNumber);
 
   const mutation = useApiMutation<unknown, void>(
     async () => {
@@ -391,11 +392,10 @@ export function LinkIssueDialog({
           <DialogDescription>{t("pullRequest.linkIssueInfo")}</DialogDescription>
         </DialogHeader>
         <input
-          type="number"
-          min={1}
+          type="text"
           value={number}
           onChange={(event) => setNumber(event.target.value)}
-          placeholder="#123"
+          placeholder="#a1b2c3d4"
           aria-label={t("pullRequest.issueNumber")}
           className="border-edge-2 bg-ink-950/60 text-bone placeholder:text-muted-2 focus:border-amber/40 h-9 w-full rounded-md border px-2.5 text-sm focus-visible:outline-none"
         />

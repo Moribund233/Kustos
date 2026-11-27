@@ -5,6 +5,7 @@ Controller 层覆盖率补充测试
 覆盖率提升至 80% 以上。大量用例通过"仓库不存在"等错误路径触发
 controller → service → 异常处理的完整调用链。
 """
+from tests.test_helpers import make_number
 import base64
 import hashlib
 import os
@@ -221,11 +222,11 @@ class TestSearch:
         db.commit()
         from app.models.issue import Issue
         db.add(Issue(repository_id=repo.id, author_id=test_user.id,
-                     issue_number=1, title="ApiSearchMarkerIssue",
+                     issue_number=make_number(1), title="ApiSearchMarkerIssue",
                      description="marker"))
         from app.models.pull_request import PullRequest
         db.add(PullRequest(repository_id=repo.id, author_id=test_user.id,
-                           pr_number=1, title="ApiSearchMarkerPr",
+                           pr_number=make_number(1), title="ApiSearchMarkerPr",
                            description="marker", source_branch="f",
                            target_branch="master"))
         db.commit()
@@ -1427,10 +1428,10 @@ class TestSearchGlobalContent:
         keyword = "needleglobalsearchzz"
         repo = create_test_repo(db, name=keyword, owner_id=test_user.id,
                                 path=f"{test_user.username}/{keyword}")
-        db.add(Issue(repository_id=repo.id, issue_number=1, title=f"bug {keyword}",
+        db.add(Issue(repository_id=repo.id, issue_number=make_number(1), title=f"bug {keyword}",
                      description=f"desc {keyword}", author_id=test_user.id,
                      status="open"))
-        db.add(PullRequest(repository_id=repo.id, pr_number=1,
+        db.add(PullRequest(repository_id=repo.id, pr_number=make_number(1),
                            title=f"feat {keyword}", description=f"body {keyword}",
                            source_branch="feature", target_branch="master",
                            author_id=test_user.id, status="open"))

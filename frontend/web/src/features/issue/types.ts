@@ -28,7 +28,7 @@ export interface IssueComment {
 
 /** 关联的 Pull Request。 */
 export interface LinkedPr {
-  number: number;
+  number: string;
   title: string;
   status: string;
   closesOnMerge?: boolean;
@@ -36,8 +36,8 @@ export interface LinkedPr {
 
 /** 一条 Issue：列表行与详情区共用。 */
 export interface Issue {
-  /** Issue 编号（后端 issue_number），页面以 #编号 展示。 */
-  id: number;
+  /** Issue 编号（后端 issue_number，32 位十六进制），页面以 #短哈希 展示。 */
+  id: string;
   title: string;
   status: "open" | "closed";
   priority: "critical" | "high" | "medium" | "low";

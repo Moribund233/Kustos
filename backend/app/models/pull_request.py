@@ -17,8 +17,8 @@ class PullRequest(TimestampMixin):
     repository_id = mapped_column(SAUuid(as_uuid=True), ForeignKey("repositories.id"), nullable=False)
     """所属仓库ID"""
     
-    pr_number = mapped_column(Integer, nullable=False)
-    """PR 编号（每个仓库内自增）"""
+    pr_number = mapped_column(String(32), nullable=False)
+    """PR 编号（UUID 派生的 32 位十六进制，每个仓库内唯一）"""
     
     title = mapped_column(String(255), nullable=False)
     """PR 标题"""

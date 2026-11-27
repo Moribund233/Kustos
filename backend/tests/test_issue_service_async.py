@@ -3,6 +3,7 @@ Issue Service 异步测试
 
 测试 Issue 服务层的所有功能
 """
+from tests.test_helpers import make_number
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,7 +34,7 @@ async def test_issue(async_db: AsyncSession, async_test_repo: Repository, async_
     """创建测试 Issue"""
     issue = Issue(
         repository_id=async_test_repo.id,
-        issue_number=1,
+        issue_number=make_number(1),
         title="Test Issue",
         description="This is a test issue",
         author_id=async_test_user.id,

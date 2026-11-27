@@ -347,7 +347,7 @@ export default {
     reviewRequestedToast: "已发出评审请求。",
     noLinkedIssue: "还没有关联的 Issue。",
     closesOnMergeShort: " · 合并时关闭",
-    linkIssueInfo: "在 PR 描述里写「Fixes #123」即可自动关联同仓库 Issue。",
+    linkIssueInfo: "在 PR 描述里写「Fixes #a1b2c3d4」即可自动关联同仓库 Issue（支持前 8 位短哈希）。",
     linkIssue: "关联 Issue",
     issueNumber: "Issue 编号",
     linkFailed: "关联 Issue 失败。",

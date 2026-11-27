@@ -1,3 +1,4 @@
+from tests.test_helpers import make_number
 import pytest
 import pytest_asyncio
 import uuid
@@ -27,7 +28,7 @@ async def test_repo(async_db, async_test_user):
 async def test_pr(async_db, test_repo, async_test_user):
     pr = PullRequest(
         repository_id=test_repo.id,
-        pr_number=1,
+        pr_number=make_number(1),
         title="PR1",
         source_branch="feature",
         target_branch="main",

@@ -42,6 +42,7 @@ import { IssueDetail } from "@/features/issue/pages/issue-detail";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import { useAuthStore } from "@/stores/auth-store";
 import { useRepoStore } from "@/stores/repo-store";
+import { isHashNumber, shortHash } from "@/lib/hash";
 import i18n from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -117,7 +118,8 @@ export function IssuesPage() {
 
   const repoId = repo?.id ?? "";
   // 选中项由 ?issue=<编号> 驱动；无效或缺失时列表自愈回落到首条
-  const selectedNumber = Number(searchParams.get("issue")) || null;
+  const fromUrl = searchParams.get("issue") ?? "";
+  const selectedNumber = isHashNumber(fromUrl) ? fromUrl : null;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(keyword.trim()), 300);
@@ -216,7 +218,7 @@ export function IssuesPage() {
     },
   );
 
-  const commentMutation = useApiMutation<Issue["comments"][number], { issueNumber: number; content: string }>(
+  const commentMutation = useApiMutation<Issue["comments"][number], { issueNumber: string; content: string }>(
     ({ issueNumber, content }) => postIssueComment(repoId, issueNumber, content),
     {
       onSuccess: (_data, variables) => {
@@ -232,10 +234,10 @@ export function IssuesPage() {
     (input) => createIssue(repoId, input),
     {
       onSuccess: (issue) => {
-        toast.success(t("issue.createdToast", { id: issue.id }));
+        toast.success(t("issue.createdToast", { id: shortHash(issue.id) }));
         void queryClient.invalidateQueries({ queryKey: ["issues", repoId] });
         setCreateOpen(false);
-        setSearchParams({ issue: String(issue.id) }, { replace: true });
+        setSearchParams({ issue: issue.id }, { replace: true });
       },
       onError: (error) => toast.error(error.message),
     },
@@ -251,7 +253,7 @@ export function IssuesPage() {
   const editMutation = useApiMutation<
     Issue,
     {
-      issueNumber: number;
+      issueNumber: string;
       title: string;
       description: string;
       priority: string;
@@ -260,7 +262,7 @@ export function IssuesPage() {
     }
   >((input) => updateIssue(repoId, input.issueNumber, input), {
     onSuccess: (issue) => {
-      toast.success(t("issue.updatedToast", { id: issue.id }));
+      toast.success(t("issue.updatedToast", { id: shortHash(issue.id) }));
       void queryClient.invalidateQueries({ queryKey: ["issues", repoId] });
       void queryClient.invalidateQueries({ queryKey: ["issue-comments", repoId, issue.id] });
       setEditTarget(null);
@@ -425,7 +427,7 @@ export function IssuesPage() {
                         key={issue.id}
                         issue={issue}
                         active={issue.id === active?.id}
-                        onClick={() => setSearchParams({ issue: String(issue.id) }, { replace: true })}
+                        onClick={() => setSearchParams({ issue: issue.id }, { replace: true })}
                       />
                     ))}
                   </section>
@@ -581,7 +583,7 @@ function IssueRow({ issue, active, onClick }: { issue: Issue; active: boolean; o
           {issue.title}
         </span>
         <span className="text-muted-2 mt-1 flex flex-wrap items-center gap-[5px] font-mono text-2xs">
-          <span>#{issue.id}</span>
+          <span title={issue.id}>#{shortHash(issue.id)}</span>
           <span className="text-faint">·</span>
           <span>{issue.opened}</span>
           {/* 列表接口不返回评论数，仅有值时展示 */}
@@ -646,7 +648,7 @@ function IssuePanel({ issue }: { issue: Issue | null }) {
                 to={`/pull-requests?pr=${pr.number}`}
                 className="text-bone-2 hover:text-amber-2 text-left text-xs leading-snug transition-colors hover:underline underline-offset-[3px]"
               >
-                #{pr.number} · {pr.title}
+                <span title={pr.number}>#{shortHash(pr.number)}</span> · {pr.title}
                 <span className="text-muted-2 mt-px block text-2xs">
                   {pr.status}
                   {pr.closesOnMerge ? t("issue.closesOnMerge") : ""}

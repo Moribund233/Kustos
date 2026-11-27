@@ -1,8 +1,14 @@
+import hashlib
 import uuid
 from typing import Optional
 from sqlalchemy.orm import Session
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+
+
+def make_number(value: int) -> str:
+    """测试用的 32 位十六进制编号，与线上由 UUID 派生的编号同形。"""
+    return hashlib.md5(str(value).encode("utf-8")).hexdigest()
 
 
 def _get_or_create_user(db: Session):
@@ -129,7 +135,7 @@ def create_test_issue(
 
     issue = Issue(
         repository_id=repo_id,
-        issue_number=issue_number,
+        issue_number=make_number(issue_number),
         title=title,
         status=status,
         priority=priority,
@@ -172,7 +178,7 @@ async def async_create_test_issue(
 
     issue = Issue(
         repository_id=repo_id,
-        issue_number=issue_number,
+        issue_number=make_number(issue_number),
         title=title,
         status=status,
         priority=priority,
@@ -211,7 +217,7 @@ def create_test_pr(
 
     pr = PullRequest(
         repository_id=repo_id,
-        pr_number=pr_number,
+        pr_number=make_number(pr_number),
         title=title,
         description=description,
         source_branch="feature/test",
@@ -242,7 +248,7 @@ async def async_create_test_pr(
 
     pr = PullRequest(
         repository_id=repo_id,
-        pr_number=pr_number,
+        pr_number=make_number(pr_number),
         title=title,
         description=description,
         source_branch="feature/test",

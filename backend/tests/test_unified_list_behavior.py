@@ -6,6 +6,7 @@ from app.models.repository import Repository
 from app.models.issue import Issue
 from app.models.pull_request import PullRequest
 from app.services.collaboration import pull_request_service
+from tests.test_helpers import make_number
 
 
 @pytest_asyncio.fixture
@@ -16,11 +17,11 @@ async def repo_with_data(async_db: AsyncSession, async_test_user):
     await async_db.commit()
     await async_db.refresh(repo)
     for i in range(12):
-        issue = Issue(repository_id=repo.id, issue_number=i + 1, title=f"Issue {i}",
+        issue = Issue(repository_id=repo.id, issue_number=make_number(i + 1), title=f"Issue {i}",
                        author_id=async_test_user.id, status="open" if i % 2 == 0 else "closed")
         async_db.add(issue)
     for i in range(8):
-        pr = PullRequest(repository_id=repo.id, pr_number=i + 1, title=f"PR {i}",
+        pr = PullRequest(repository_id=repo.id, pr_number=make_number(i + 1), title=f"PR {i}",
                           source_branch=f"f{i}", target_branch="m",
                           author_id=async_test_user.id, status="open")
         async_db.add(pr)

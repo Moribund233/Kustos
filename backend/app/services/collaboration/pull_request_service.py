@@ -30,7 +30,8 @@ from app.utils.response_builder import (
     build_pr_review_response,
     build_pagination_response
 )
-from app.utils.db_utils import paginate, get_next_sequence_number, get_pull_request_or_404
+from app.models.uuid7 import generate_uuid7
+from app.utils.db_utils import paginate, derive_collab_number, get_pull_request_or_404, number_matches
 from app.utils.git_utils import (
     GitService,
     get_repository_path,
@@ -193,7 +194,7 @@ async def list_pull_requests_for_user(
 async def get_pull_request(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     include_details: bool = False
 ) -> dict:
     """
@@ -214,7 +215,7 @@ async def get_pull_request(
     # 使用 joinedload 预加载关联数据，避免 N+1 查询
     stmt = select(PullRequest).filter(
         PullRequest.repository_id == repository_id,
-        PullRequest.pr_number == pr_number
+        number_matches(PullRequest.pr_number, pr_number)
     )
 
     # 预加载关联数据
@@ -232,13 +233,13 @@ async def get_pull_request(
             joinedload(PullRequest.reviews).joinedload(PRReview.reviewer)
         )
 
-    result = await db.execute(stmt)
-    pr = result.unique().scalar_one_or_none()
+    result = await db.execute(stmt.limit(2))
+    prs = result.unique().scalars().all()
 
-    if not pr:
+    if len(prs) != 1:
         raise NotFoundException(detail="Pull request not found", error_code="pr_not_found")
 
-    return build_pr_response(pr, include_details=include_details)
+    return build_pr_response(prs[0], include_details=include_details)
 
 
 async def create_pull_request(
@@ -275,13 +276,13 @@ async def create_pull_request(
     if source_branch == target_branch:
         raise ValidationException(detail="Source and target branches cannot be the same", error_code="pr_branches_same")
 
-    # 生成 PR 编号
-    pr_number = await get_next_sequence_number(
-        db, PullRequest, "pr_number", {"repository_id": repository_id}
-    )
+    # 编号由实体 UUID 派生：先定 id，再算 32 位十六进制编号
+    entity_id = generate_uuid7()
+    pr_number = derive_collab_number(entity_id)
 
     # 创建 PR
     pr = PullRequest(
+        id=entity_id,
         repository_id=repository_id,
         pr_number=pr_number,
         title=title.strip(),
@@ -337,7 +338,7 @@ async def create_pull_request(
     return build_pr_response(pr)
 
 
-async def publish_draft(repo_id: uuid.UUID, pr_number: int, user_id: uuid.UUID, db: AsyncSession) -> dict:
+async def publish_draft(repo_id: uuid.UUID, pr_number: str, user_id: uuid.UUID, db: AsyncSession) -> dict:
     """发布草稿 PR 为正式 PR"""
     from app.utils.db_utils import get_pull_request_or_404
     from app.core.permissions import ensure_author_or_admin
@@ -359,7 +360,7 @@ async def publish_draft(repo_id: uuid.UUID, pr_number: int, user_id: uuid.UUID, 
 async def update_pull_request(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     user_id: uuid.UUID,
     title: Optional[str] = None,
     description: Optional[str] = None
@@ -412,7 +413,7 @@ async def update_pull_request(
 async def close_pull_request(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     user_id: uuid.UUID
 ) -> dict:
     """
@@ -592,7 +593,7 @@ async def enforce_merge_protection(
 async def merge_pull_request(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     merger_id: uuid.UUID,
     merge_method: str = "merge",
     override: bool = False,
@@ -722,7 +723,7 @@ async def merge_pull_request(
     await db.refresh(pr)
 
     # 合并即关闭 "Fixes #N" 关联的 Issue（仅 closes_on_merge 的边）
-    closed_issue_numbers: List[int] = []
+    closed_issue_numbers: List[str] = []
     try:
         closed_issue_numbers = await close_linked_issues(db, pr, merger_id)
     except Exception as link_err:
@@ -799,7 +800,7 @@ async def merge_pull_request(
 async def create_pr_comment(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     author_id: uuid.UUID,
     content: str,
     file_path: Optional[str] = None,
@@ -905,7 +906,7 @@ async def create_pr_comment(
 async def create_pr_review(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     reviewer_id: uuid.UUID,
     status: str,
     comment: Optional[str] = None
@@ -1018,7 +1019,7 @@ async def create_pr_review(
 async def list_pr_comments(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int
+    pr_number: str
 ) -> List[dict]:
     """
     获取 PR 评论列表
@@ -1053,7 +1054,7 @@ async def list_pr_comments(
 async def get_pr_diff(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int
+    pr_number: str
 ) -> dict:
     """
     获取 PR 的 diff 内容
@@ -1138,7 +1139,7 @@ async def get_pr_diff(
 async def get_pr_file_diff(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     file_path: str
 ) -> dict:
     """

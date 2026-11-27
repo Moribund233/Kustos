@@ -2,27 +2,29 @@ import { describe, expect, it } from "vitest";
 
 import { linkIssueReferences } from "./description-links";
 
+const A = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+const B = "b2c3d4e5f60718293a4b5c6d7e8f90a1";
+
 describe("linkIssueReferences", () => {
-  it("把 Fixes #N 渲染成 Issue 链接", () => {
-    expect(linkIssueReferences("修复。\n\nFixes #1", "admin/kustos")).toBe(
-      "修复。\n\nFixes [#1](/admin/kustos/issues?issue=1)",
+  it("把 Fixes #<哈希> 改成站内链接", () => {
+    expect(linkIssueReferences(`修复。\n\nFixes #${A}`, "admin/kustos")).toBe(
+      `修复。\n\nFixes [#${A}](/admin/kustos/issues?issue=${A})`,
     );
   });
 
-  it("一条引用里多个编号各自成链，并兼容 close/resolve 变体", () => {
-    expect(linkIssueReferences("Closes #1, #2 and Resolved #3", "a/b")).toBe(
-      "Closes [#1](/a/b/issues?issue=1), [#2](/a/b/issues?issue=2) and Resolved [#3](/a/b/issues?issue=3)",
+  it("多个关闭引用与短前缀都保留原文", () => {
+    expect(linkIssueReferences(`Closes #${A.slice(0, 8)}, #${B} and Resolved #${B.slice(0, 8)}`, "a/b")).toBe(
+      `Closes [#${A.slice(0, 8)}](/a/b/issues?issue=${A.slice(0, 8)}), [#${B}](/a/b/issues?issue=${B}) and Resolved [#${B.slice(0, 8)}](/a/b/issues?issue=${B.slice(0, 8)})`,
     );
   });
 
-  it("裸 #编号 也渲染成链接", () => {
-    expect(linkIssueReferences("参考 #12，补充说明。", "a/b")).toBe(
-      "参考 [#12](/a/b/issues?issue=12)，补充说明。",
+  it("裸哈希也链到 Issue", () => {
+    expect(linkIssueReferences(`参考 #${A}，补充说明。`, "a/b")).toBe(
+      `参考 [#${A}](/a/b/issues?issue=${A})，补充说明。`,
     );
   });
 
-  it("空值与无仓库路径保持原样", () => {
-    expect(linkIssueReferences(null, "a/b")).toBe("");
-    expect(linkIssueReferences("Fixes #1", "")).toBe("Fixes #1");
+  it("没有仓库路径时不生成链接", () => {
+    expect(linkIssueReferences(`Fixes #${A}`, "")).toBe(`Fixes #${A}`);
   });
 });

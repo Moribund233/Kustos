@@ -65,7 +65,7 @@ async def _enrich_navigation(db: AsyncSession, payloads: List[dict]) -> List[dic
             )
             paths = {repo_id: path for repo_id, path in rows.all()}
 
-        numbers: Dict[uuid.UUID, int] = {}
+        numbers: Dict[uuid.UUID, str] = {}
         if pr_ids:
             rows = await db.execute(
                 select(PullRequest.id, PullRequest.pr_number).filter(PullRequest.id.in_(pr_ids))

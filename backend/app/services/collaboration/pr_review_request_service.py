@@ -80,7 +80,7 @@ async def _review_map(db: AsyncSession, pr_id: uuid.UUID) -> dict:
 
 
 async def list_review_requests(
-    db: AsyncSession, repository_id: uuid.UUID, pr_number: int
+    db: AsyncSession, repository_id: uuid.UUID, pr_number: str
 ) -> List[dict]:
     """返回该 PR 的评审名单（请求 + 不请自来的评审）
 
@@ -119,7 +119,7 @@ async def list_review_requests(
 async def request_reviewers(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     actor_id: uuid.UUID,
     user_ids: Optional[Sequence[uuid.UUID]] = None,
     usernames: Optional[Sequence[str]] = None,
@@ -220,7 +220,7 @@ async def request_reviewers(
 async def remove_reviewer(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     actor_id: uuid.UUID,
     reviewer_id: uuid.UUID,
 ) -> List[dict]:

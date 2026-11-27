@@ -68,24 +68,25 @@ async def test_set_priority_and_apply_label(async_db, async_test_user, async_tes
     from app.services.collaboration.issue_service import create_issue, get_issue
 
     load_write_tools()
-    await create_issue(async_db, async_test_repo.id, async_test_user.id,
-                       title="bug", priority="low")
+    created = await create_issue(async_db, async_test_repo.id, async_test_user.id,
+                                 title="bug", priority="low")
+    number = created["issue_number"]
     async_db.add(Label(repository_id=async_test_repo.id, name="bug", color="#f00"))
     await async_db.commit()
 
     ctx = ToolContext(db=async_db, repository_id=async_test_repo.id,
                       user_id=async_test_user.id)
-    out = await tr.get_tool("set_priority").handler(ctx, {"number": 1, "priority": "high"})
+    out = await tr.get_tool("set_priority").handler(ctx, {"number": number, "priority": "high"})
     assert out and "error" not in out
 
-    lab = await tr.get_tool("apply_label").handler(ctx, {"number": 1, "label": "bug"})
+    lab = await tr.get_tool("apply_label").handler(ctx, {"number": number, "label": "bug"})
     assert lab and "error" not in lab
 
-    detail = await get_issue(async_db, async_test_repo.id, 1, include_details=True)
+    detail = await get_issue(async_db, async_test_repo.id, number, include_details=True)
     assert detail["priority"] == "high"
     assert "bug" in [l["name"] for l in (detail.get("labels") or [])]
 
-    bad = await tr.get_tool("apply_label").handler(ctx, {"number": 1, "label": "nope"})
+    bad = await tr.get_tool("apply_label").handler(ctx, {"number": number, "label": "nope"})
     assert "error" in bad
 
     from app.models.commit import Commit

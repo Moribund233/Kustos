@@ -86,7 +86,7 @@ class PRMergeRequest(BaseModel):
 
 class PRLinkIssueRequest(BaseModel):
     """关联 Issue 请求体"""
-    issue_number: int = Field(..., gt=0, description="同仓库内的 Issue 编号")
+    issue_number: str = Field(..., min_length=8, max_length=32, pattern=r"^[0-9a-f]+$", description="同仓库内的 Issue 编号")
     closes_on_merge: bool = Field(default=True, description="合并 PR 时自动关闭该 Issue")
 
 
@@ -163,7 +163,7 @@ async def create_pull_request(
 @router.get("/{repo_id}/pull-requests/{pr_number}")
 async def get_pull_request(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -188,7 +188,7 @@ async def get_pull_request(
 @router.patch("/{repo_id}/pull-requests/{pr_number}")
 async def update_pull_request(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     data: PRUpdateRequest,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user)
@@ -219,7 +219,7 @@ async def update_pull_request(
 @router.post("/{repo_id}/pull-requests/{pr_number}/close")
 async def close_pull_request(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -246,7 +246,7 @@ async def close_pull_request(
 @router.post("/{repo_id}/pull-requests/{pr_number}/merge")
 async def merge_pull_request(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     data: PRMergeRequest,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user)
@@ -280,7 +280,7 @@ async def merge_pull_request(
 @router.get("/{repo_id}/pull-requests/{pr_number}/comments")
 async def list_pr_comments(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -304,7 +304,7 @@ async def list_pr_comments(
 @router.post("/{repo_id}/pull-requests/{pr_number}/comments")
 async def create_pr_comment(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     data: PRCommentCreateRequest,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
@@ -341,7 +341,7 @@ async def create_pr_comment(
 @router.post("/{repo_id}/pull-requests/{pr_number}/reviews")
 async def create_pr_review(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     data: PRReviewRequest,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user)
@@ -374,7 +374,7 @@ async def create_pr_review(
 @router.get("/{repo_id}/pull-requests/{pr_number}/diff")
 async def get_pr_diff(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -398,7 +398,7 @@ async def get_pr_diff(
 @router.get("/{repo_id}/pull-requests/{pr_number}/diff/{file_path:path}")
 async def get_pr_file_diff(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     file_path: str,
     db: AsyncSession = Depends(get_async_db)
 ):
@@ -427,7 +427,7 @@ async def get_pr_file_diff(
 @router.get("/{repo_id}/pull-requests/{pr_number}/issues")
 async def list_pr_linked_issues(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     db: AsyncSession = Depends(get_async_db),
 ):
     """列出该 PR 关联的 Issue。"""
@@ -437,7 +437,7 @@ async def list_pr_linked_issues(
 @router.post("/{repo_id}/pull-requests/{pr_number}/issues", status_code=201)
 async def link_pr_issue(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     data: PRLinkIssueRequest,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
@@ -456,8 +456,8 @@ async def link_pr_issue(
 @router.delete("/{repo_id}/pull-requests/{pr_number}/issues/{issue_number}")
 async def unlink_pr_issue(
     repo_id: uuid.UUID,
-    pr_number: int,
-    issue_number: int,
+    pr_number: str,
+    issue_number: str,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -476,7 +476,7 @@ async def unlink_pr_issue(
 @router.get("/{repo_id}/pull-requests/{pr_number}/reviewers")
 async def list_pr_reviewers(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     db: AsyncSession = Depends(get_async_db),
 ):
     """列出被请求的评审人，state 由已提交的评审推导。"""
@@ -486,7 +486,7 @@ async def list_pr_reviewers(
 @router.post("/{repo_id}/pull-requests/{pr_number}/reviewers", status_code=201)
 async def request_pr_reviewers(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     data: PRReviewersRequest,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
@@ -505,7 +505,7 @@ async def request_pr_reviewers(
 @router.delete("/{repo_id}/pull-requests/{pr_number}/reviewers/{reviewer_id}")
 async def remove_pr_reviewer(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     reviewer_id: uuid.UUID,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),

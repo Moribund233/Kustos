@@ -10,9 +10,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exception import NotFoundException
 from app.core.constants import DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
+import hashlib
 import uuid
 
 T = TypeVar('T')
+
+
+def derive_collab_number(identifier: uuid.UUID) -> str:
+    """由实体 UUID 派生 32 位十六进制编号（Issue/PR 对外唯一标识）。"""
+    return hashlib.md5(str(identifier).encode("utf-8")).hexdigest()
+
+
+def number_matches(column, number: str):
+    """完整编号精确匹配；短编号按前缀匹配，便于界面短哈希直接用于跳转与引用。"""
+    value = str(number)
+    return column == value if len(value) == 32 else column.startswith(value)
 
 
 async def query_with_eager_load(
@@ -226,7 +238,7 @@ async def get_list_with_count(
 async def get_issue_or_404(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    issue_number: int
+    issue_number: str
 ):
     """
     获取 Issue，不存在则抛出404异常
@@ -249,7 +261,7 @@ async def get_issue_or_404(
         select(Issue)
         .filter(
             Issue.repository_id == repository_id,
-            Issue.issue_number == issue_number
+            number_matches(Issue.issue_number, issue_number)
         )
         .options(
             selectinload(Issue.author),
@@ -258,20 +270,21 @@ async def get_issue_or_404(
             selectinload(Issue.closer)
         )
     )
-    issue = result.scalar_one_or_none()
+    issues = result.unique().scalars().all()
 
-    if not issue:
+    # 前缀不唯一时按"没找到"处理：猜一个会跳到别人的 Issue
+    if len(issues) != 1:
         raise NotFoundException(
             detail=f"Issue #{issue_number} not found", error_code="issue_not_found"
         )
 
-    return issue
+    return issues[0]
 
 
 async def get_pull_request_or_404(
     db: AsyncSession,
     repository_id: uuid.UUID,
-    pr_number: int
+    pr_number: str
 ):
     """
     获取 Pull Request，不存在则抛出404异常
@@ -292,14 +305,14 @@ async def get_pull_request_or_404(
     result = await db.execute(
         select(PullRequest).filter(
             PullRequest.repository_id == repository_id,
-            PullRequest.pr_number == pr_number
+            number_matches(PullRequest.pr_number, pr_number)
         )
     )
-    pr = result.scalar_one_or_none()
+    prs = result.unique().scalars().all()
 
-    if not pr:
+    if len(prs) != 1:
         raise NotFoundException(
             detail=f"Pull Request #{pr_number} not found", error_code="pr_not_found"
         )
 
-    return pr
+    return prs[0]

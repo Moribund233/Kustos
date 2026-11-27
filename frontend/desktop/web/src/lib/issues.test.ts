@@ -17,6 +17,9 @@ import {
   type Issue,
 } from "./issues.ts";
 
+/** 32 位十六进制编号的测试替身。 */
+const H = (n: number) => n.toString(16).padStart(8, "0");
+
 /**
  * Issue 数据层的纯逻辑测试。
  *
@@ -29,7 +32,7 @@ import {
 function issue(overrides: Partial<Issue> = {}): Issue {
   return {
     id: "i-1",
-    number: 1,
+    number: H(1),
     title: "一个问题",
     description: null,
     status: "open",
@@ -111,7 +114,7 @@ describe("toIssue", () => {
   it("把 snake_case 收敛成 camelCase", () => {
     const result = toIssue({
       id: "i-1",
-      issue_number: 12,
+      issue_number: H(12),
       title: "一个问题",
       description: "说明",
       status: "open",
@@ -124,7 +127,7 @@ describe("toIssue", () => {
       updated_at: "2026-01-02T00:00:00Z",
     });
 
-    expect(result.number).toBe(12);
+    expect(result.number).toBe(H(12));
     expect(result.priority).toBe("high");
     expect(result.repositoryId).toBe("repo-1");
     expect(result.author?.username).toBe("octo");
@@ -136,13 +139,13 @@ describe("toIssue", () => {
 
   it("空对象不抛错，全部字段给安全默认值", () => {
     expect(toIssue({})).toEqual(
-      issue({ id: "", number: 0, title: "", status: "", repositoryId: null }),
+      issue({ id: "", number: "", title: "", status: "", repositoryId: null }),
     );
   });
 
   it("null / undefined / 数组都按空对象处理", () => {
     // 后端把某个字段整体省掉时，界面必须还能渲染出骨架，而不是崩溃。
-    expect(toIssue(null).number).toBe(0);
+    expect(toIssue(null).number).toBe("");
     expect(toIssue(undefined).id).toBe("");
     expect(toIssue([]).title).toBe("");
   });
@@ -154,10 +157,10 @@ describe("toIssue", () => {
     expect(toIssue({ priority: "critical" }).priority).toBe("critical");
   });
 
-  it("数字形式的编号被接受，非数字按 0 处理", () => {
-    expect(toIssue({ issue_number: "12" }).number).toBe(12);
-    expect(toIssue({ issue_number: "abc" }).number).toBe(0);
-    expect(toIssue({ issue_number: null }).number).toBe(0);
+  it("十六进制编号被接受，非法值按空处理", () => {
+    expect(toIssue({ issue_number: H(12) }).number).toBe(H(12));
+    expect(toIssue({ issue_number: "abc" }).number).toBe("");
+    expect(toIssue({ issue_number: null }).number).toBe("");
   });
 
   it("描述为空串时收敛成 null，界面据此走「没有描述」分支", () => {
@@ -169,11 +172,11 @@ describe("toIssue", () => {
     const result = toIssue({
       labels: "bug",
       comments: [{ id: "c1", content: "hi" }, null, 42],
-      pull_requests: [null, { title: "无编号" }, { pr_number: 3, title: "有编号" }],
+      pull_requests: [null, { title: "无编号" }, { pr_number: H(3), title: "有编号" }],
     });
     expect(result.labels).toEqual([]);
     expect(result.comments.map((c) => c.id)).toEqual(["c1"]);
-    expect(result.linkedPullRequests.map((p) => p.number)).toEqual([3]);
+    expect(result.linkedPullRequests.map((p) => p.number)).toEqual([H(3)]);
   });
 
   it("closed_by 只在关闭的 Issue 上有值", () => {
@@ -215,7 +218,7 @@ describe("toLinkedPullRequest", () => {
   it("收敛关联 PR 的分支与 closes_on_merge", () => {
     const link = toLinkedPullRequest({
       id: "pr-1",
-      pr_number: 9,
+      pr_number: H(9),
       title: "一个 PR",
       status: "open",
       source_branch: "feature/x",
@@ -223,7 +226,7 @@ describe("toLinkedPullRequest", () => {
       closes_on_merge: false,
       linked_at: "2026-01-01T00:00:00Z",
     });
-    expect(link?.number).toBe(9);
+    expect(link?.number).toBe(H(9));
     expect(link?.sourceBranch).toBe("feature/x");
     expect(link?.targetBranch).toBe("main");
     expect(link?.closesOnMerge).toBe(false);
@@ -231,13 +234,13 @@ describe("toLinkedPullRequest", () => {
   });
 
   it("closes_on_merge 缺失时按 true 处理，与 Fixes #N 的语义一致", () => {
-    expect(toLinkedPullRequest({ pr_number: 9 })?.closesOnMerge).toBe(true);
+    expect(toLinkedPullRequest({ pr_number: H(9) })?.closesOnMerge).toBe(true);
   });
 
   it("编号缺失或非正时丢弃该条", () => {
     // 编号是跳转的唯一依据；没有编号的关联条目点了没反应。
     expect(toLinkedPullRequest({ title: "无编号" })).toBeNull();
-    expect(toLinkedPullRequest({ pr_number: 0 })).toBeNull();
+    expect(toLinkedPullRequest({ pr_number: "" })).toBeNull();
     expect(toLinkedPullRequest(null)).toBeNull();
   });
 });
@@ -246,7 +249,7 @@ describe("toIssuePage", () => {
   it("收敛分页字段", () => {
     const page = toIssuePage(
       {
-        items: [{ issue_number: 1 }, { issue_number: 2 }],
+        items: [{ issue_number: H(1) }, { issue_number: H(2) }],
         total: 41,
         page: 2,
         limit: 20,
@@ -268,7 +271,7 @@ describe("toIssuePage", () => {
 
   it("total 缺失时用实际条目数兜底，而不是显示 0", () => {
     // "总数 0 但列表里有内容"比完全不显示计数更糟。
-    const page = toIssuePage({ items: [{ issue_number: 1 }, { issue_number: 2 }] }, 1, 20);
+    const page = toIssuePage({ items: [{ issue_number: H(1) }, { issue_number: H(2) }] }, 1, 20);
     expect(page.total).toBe(2);
   });
 
@@ -364,8 +367,8 @@ describe("issuesKeys", () => {
   });
 
   it("详情与评论各自独立成键", () => {
-    expect(issuesKeys.detail("repo-1", 3)).toEqual(["issues", "repo-1", "detail", 3]);
-    expect(issuesKeys.comments("repo-1", 3)).toEqual(["issues", "repo-1", "comments", 3]);
+    expect(issuesKeys.detail("repo-1", H(3))).toEqual(["issues", "repo-1", "detail", H(3)]);
+    expect(issuesKeys.comments("repo-1", H(3))).toEqual(["issues", "repo-1", "comments", H(3)]);
   });
 });
 

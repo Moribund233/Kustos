@@ -4,6 +4,7 @@ Issue 高级功能 API 集成测试
 Issue 高级筛选
 Issue 批量操作
 """
+from tests.test_helpers import make_number
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -178,7 +179,7 @@ async def test_batch_close_issues_api(
     response = test_client.post(
         f"/api/v1/repositories/{repo.id}/issues/batch/close",
         json={
-            "issue_numbers": [1, 2]
+            "issue_numbers": [make_number(1), make_number(2)]
         },
         headers=auth_headers
     )
@@ -209,7 +210,7 @@ async def test_batch_reopen_issues_api(
     response = test_client.post(
         f"/api/v1/repositories/{repo.id}/issues/batch/reopen",
         json={
-            "issue_numbers": [1, 2]
+            "issue_numbers": [make_number(1), make_number(2)]
         },
         headers=auth_headers
     )
@@ -238,7 +239,7 @@ async def test_batch_update_issues_api(
     response = test_client.patch(
         f"/api/v1/repositories/{repo.id}/issues/batch",
         json={
-            "issue_numbers": [1, 2],
+            "issue_numbers": [make_number(1), make_number(2)],
             "updates": {
                 "priority": "high"
             }
@@ -266,7 +267,7 @@ async def test_batch_update_issues_unauthorized(
 
     response = test_client.post(
         f"/api/v1/repositories/{repo.id}/issues/batch/close",
-        json={"issue_numbers": [1]}
+        json={"issue_numbers": [make_number(1)]}
     )
     assert response.status_code == 401
 

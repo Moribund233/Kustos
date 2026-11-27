@@ -3,6 +3,7 @@ Issue 标签管理功能异步测试
 
 测试 Issue 标签管理相关的核心功能
 """
+from tests.test_helpers import make_number
 import uuid
 
 import pytest
@@ -20,7 +21,7 @@ async def test_issue(async_db: AsyncSession, async_test_repo: Repository, async_
     """创建测试 Issue"""
     issue = Issue(
         repository_id=async_test_repo.id,
-        issue_number=1,
+        issue_number=make_number(1),
         title="Test Issue",
         description="This is a test issue",
         author_id=async_test_user.id,

@@ -35,13 +35,13 @@ interface NotificationItem {
   /** 服务端补的跳转字段：不保证存在（查询失败时退化为不可跳转）。 */
   repository_path?: string | null;
   target_type?: string | null;
-  target_number?: number | null;
+  target_number?: string | null;
 }
 
 /**
  * 通知 → 站内地址。
  *
- * PR 与 Issue 都是「列表页 + 查询参数选中」（`?pr=1` / `?issue=1`），没有独立的
+ * PR 与 Issue 都是「列表页 + 查询参数选中」（`?pr=<哈希>` / `?issue=<哈希>`），没有独立的
  * 详情路由，因此拼出来的是列表页加参数。缺字段时返回 null：宁可不可点，
  * 也不要跳到一个空页面。
  */

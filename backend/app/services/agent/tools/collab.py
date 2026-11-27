@@ -1,12 +1,19 @@
 """server-plane 只读工具：PR / Issue / 仓库成员。"""
 from __future__ import annotations
 
+import re
 from typing import Any, Dict
 
 from app.services.agent.tool_registry import ToolContext, ToolSpec, register_tool
 from app.services.agent.tools._helpers import _trim_list
 
 _P = "string"
+
+
+def _tool_number(args: Dict[str, Any]) -> str:
+    """工具参数里的 Issue/PR 编号：8-32 位十六进制，非法值返回空串。"""
+    number = str(args.get("number") or "").strip().lower()
+    return number if re.fullmatch(r"[0-9a-f]{8,32}", number) else ""
 
 
 async def _list_pull_requests(ctx: ToolContext, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -24,8 +31,8 @@ async def _list_pull_requests(ctx: ToolContext, args: Dict[str, Any]) -> Dict[st
 async def _get_pull_request(ctx: ToolContext, args: Dict[str, Any]) -> Dict[str, Any]:
     from app.services.collaboration.pull_request_service import get_pull_request
 
-    number = int(args.get("number") or 0)
-    if number <= 0:
+    number = _tool_number(args)
+    if not number:
         return {"error": "number 非法"}
     return await get_pull_request(ctx.db, ctx.repository_id, number, include_details=True)
 
@@ -97,8 +104,8 @@ async def _list_members(ctx: ToolContext, args: Dict[str, Any]) -> Dict[str, Any
 async def _get_issue(ctx: ToolContext, args: Dict[str, Any]) -> Dict[str, Any]:
     from app.services.collaboration.issue_service import get_issue
 
-    number = int(args.get("number") or 0)
-    if number <= 0:
+    number = _tool_number(args)
+    if not number:
         return {"error": "number 非法"}
     return await get_issue(ctx.db, ctx.repository_id, number, include_details=True)
 
@@ -121,7 +128,7 @@ def register() -> None:
         description="按 PR 编号获取详情。",
         parameters={
             "type": "object",
-            "properties": {"number": {"type": "integer", "description": "PR 编号"}},
+            "properties": {"number": {"type": _P, "description": "PR 编号（支持短哈希）"}},
             "required": ["number"],
         },
         handler=_get_pull_request,
@@ -157,7 +164,7 @@ def register() -> None:
         description="按 Issue 编号获取详情。",
         parameters={
             "type": "object",
-            "properties": {"number": {"type": "integer", "description": "Issue 编号"}},
+            "properties": {"number": {"type": _P, "description": "Issue 编号（支持短哈希）"}},
             "required": ["number"],
         },
         handler=_get_issue,

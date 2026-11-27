@@ -25,6 +25,7 @@ import {
 import { api } from "@/lib/api/client";
 import { formatRelative } from "@/lib/datetime/format";
 import { useApiQuery } from "@/lib/api/hooks";
+import { shortHash } from "@/lib/hash";
 import i18n from "@/lib/i18n";
 import { repoSegmentHref, useRepoBase } from "@/lib/repo-route";
 import { useAuthStore } from "@/stores/auth-store";
@@ -80,7 +81,7 @@ interface DashboardData {
   }[];
   recent_prs: {
     id: string;
-    pr_number: number;
+    pr_number: string;
     title: string;
     status: string;
     source_branch: string;
@@ -92,7 +93,7 @@ interface DashboardData {
   }[];
   recent_issues: {
     id: string;
-    issue_number: number;
+    issue_number: string;
     title: string;
     status: string;
     priority: string | null;
@@ -235,7 +236,7 @@ function toPrRows(dash: DashboardData, repoPathOf: (id: string) => string): Queu
     live: pr.status === "open",
     title: pr.title,
     href: "/pull-requests",
-    number: `#${pr.pr_number}`,
+    number: `#${shortHash(pr.pr_number)}`,
     repo: repoPathOf(pr.repository_id),
     author: pr.author?.full_name || pr.author?.username || "—",
     ref: { from: pr.source_branch, to: pr.target_branch },
@@ -252,7 +253,7 @@ function toIssueRows(dash: DashboardData, repoPathOf: (id: string) => string): Q
     lamp: issue.status === "closed" ? "good" : issue.priority === "high" ? "bad" : "warn",
     title: issue.title,
     href: "/issues",
-    number: `#${issue.issue_number}`,
+    number: `#${shortHash(issue.issue_number)}`,
     repo: repoPathOf(issue.repository_id),
     author: i18n.t("overview.createdByShort", { author: issue.author?.username ?? "—" }),
     badge: issue.priority ? { label: issue.priority, tone: issue.priority === "high" ? "warn" : "info" } : undefined,

@@ -1587,7 +1587,7 @@ function AgentPane({ path }: { path: string }) {
     try {
       const res = await api.POST("/api/v1/repositories/{repo_id}/agent/jobs", {
         params: { path: { repo_id: repo.id } },
-        body: { prompt: text, model: null },
+        body: { prompt: text, model: null, budget_tier: "standard" },
       });
       if (res.error) {
         const detail = (res.error as { detail?: string }).detail ?? t("code.agentCreateFailed");

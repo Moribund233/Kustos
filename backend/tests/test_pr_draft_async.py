@@ -3,6 +3,7 @@ PR Draft Status 功能异步测试
 
 测试 Pull Request 草稿状态相关的核心功能
 """
+from tests.test_helpers import make_number
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +24,7 @@ async def test_repo(async_db, async_test_user):
 @pytest_asyncio.fixture
 async def test_pr(async_db, test_repo, async_test_user):
     pr = PullRequest(
-        repository_id=test_repo.id, pr_number=1, title="Draft PR",
+        repository_id=test_repo.id, pr_number=make_number(1), title="Draft PR",
         source_branch="feature", target_branch="main",
         author_id=async_test_user.id, status="open",
     )

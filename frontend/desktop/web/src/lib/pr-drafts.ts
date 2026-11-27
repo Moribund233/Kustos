@@ -58,15 +58,13 @@ export const REVIEW_DRAFTS_KEY = "kustos.desktop.review-drafts";
  *
  * 返回形如 `"<instanceId>|<repoId>|<prNumber>"`；instanceId 为 null 时用 `"-"`。
  * 三段缺一不可——桌面端可以同时连多个实例，同一台实例上不同仓库的 PR 编号
- * 还会重复（`pr_number` 是仓库内的序号），只用 PR 编号做键必然串稿。
+ * 还可能撞上短前缀，只用编号做键必然串稿，必须带上实例与仓库。
  */
-export function draftScope(instanceId: string | null, repoId: string, prNumber: number): string {
+export function draftScope(instanceId: string | null, repoId: string, prNumber: string): string {
   // 空串与空白也按"没有实例"处理：否则会拼出 "|r1|42" 这种看不出缺了哪一段的
   // 键，写进存储后连排查都无从下手。
   const instance = instanceId !== null && instanceId.trim() !== "" ? instanceId.trim() : "-";
-  // 编号只取整数部分：40.0 与 40 是同一个 PR，不该各存一份草稿。
-  const number = Number.isFinite(prNumber) ? Math.trunc(prNumber) : 0;
-  return `${instance}|${repoId.trim()}|${number}`;
+  return `${instance}|${repoId.trim()}|${prNumber.trim()}`;
 }
 
 /* ------------------------------------------------------------------ */

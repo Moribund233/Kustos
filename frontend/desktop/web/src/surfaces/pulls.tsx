@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/shell/icon";
 import { relativeTime } from "@/lib/relative-time";
+import { shortHash } from "@/lib/hash";
 import { useRepositories, type Repository } from "@/lib/repos";
 import { openReviewWindow } from "@/lib/window";
 import {
@@ -72,7 +73,7 @@ export interface PullsState {
 export function usePullsSurface(preferredRepoId: string | null = null): PullsState {
   const [manualRepoId, setManualRepoId] = useState<string | null>(null);
   const [segment, setSegment] = useState<PullRequestSegment>("open");
-  const [selectedNumber, setSelectedNumber] = useState<number | null>(null);
+  const [selectedNumber, setSelectedNumber] = useState<string | null>(null);
 
   const repos = useRepositories();
   const visible = repos.data ?? [];
@@ -215,7 +216,7 @@ export function PullsList({ state }: { state: PullsSurfaceState }) {
                   )}
                 </span>
                 <span className="mt-0.5 block truncate text-[10.5px] text-[var(--color-muted-2)]">
-                  #{pr.number} · {pr.sourceBranch} → {pr.targetBranch} ·{" "}
+                  <span title={pr.number}>#{shortHash(pr.number)}</span> · {pr.sourceBranch} → {pr.targetBranch} ·{" "}
                   {relativeTime(pr.createdAt, t)}
                 </span>
               </span>
@@ -264,7 +265,7 @@ export function PullsDetail({ state }: { state: PullsSurfaceState }) {
     <>
       <div className="shrink-0 border-b border-[var(--color-edge-1)] px-5 pt-[13px] pb-[11px]">
         <div className="flex items-center gap-[7px] text-[10px] tracking-[0.14em] text-[var(--color-faint)] uppercase">
-          <span>#{pr.number}</span>
+          <span title={pr.number}>#{shortHash(pr.number)}</span>
           <span>·</span>
           <span>{pr.status}</span>
           <span className="ml-auto tracking-normal normal-case">
@@ -366,7 +367,7 @@ export function PullsInspector({ state }: { state: PullsSurfaceState }) {
       <div className="min-h-0 flex-1 overflow-auto px-3 pt-2.5 pb-6">
         <SectionLabel>{t("pulls.inspector.sectionPull")}</SectionLabel>
         <dl>
-          <KV k={t("pulls.inspector.number")} v={pr ? `#${pr.number}` : "—"} mono />
+          <KV k={t("pulls.inspector.number")} v={pr ? `#${shortHash(pr.number)}` : "—"} mono />
           <KV k={t("pulls.inspector.state")} v={pr?.status ?? "—"} />
           <KV k={t("pulls.inspector.author")} v={pr?.author?.username ?? "—"} />
           <KV k={t("pulls.source")} v={pr?.sourceBranch ?? "—"} mono />

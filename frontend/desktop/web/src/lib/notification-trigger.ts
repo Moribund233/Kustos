@@ -9,6 +9,7 @@
  * 漏弹（用户以为没人找他）、乱弹（每次刷新都跳一条）。纯函数才能被单测钉住。
  */
 import type { InboxNotification } from "@/lib/inbox";
+import { isHashNumber } from "./hash";
 
 /** 通知上的动作按钮组：同一类决策复用一组按钮。 */
 export const PR_REVIEW_CATEGORY = "pr-review";
@@ -27,14 +28,14 @@ export const PR_REVIEW_CATEGORY = "pr-review";
  * 条件写得很紧：目标必须是 PR、必须带仓库与编号、且这条通知本身未读。
  * 已读的通知不该再弹——那等于把用户刚处理完的事又推一遍。
  */
-export function approvalTarget(item: InboxNotification): { repoId: string; number: number } | null {
+export function approvalTarget(item: InboxNotification): { repoId: string; number: string } | null {
   if (item.isRead) return null;
   if (item.targetType !== "pull_request") return null;
   if (item.repositoryId == null || item.repositoryId === "") return null;
-  // PR 编号只在仓库内唯一，缺了它就无法定位到具体那一条。
-  const number = Number(item.targetId ?? "");
-  if (!Number.isInteger(number) || number <= 0) return null;
-  return { repoId: item.repositoryId, number };
+  // target_id 是 UUID；可跳转的编号在服务端的 target_number 附加字段里。
+  const number = item.targetNumber ?? "";
+  if (!isHashNumber(number)) return null;
+  return { repoId: item.repositoryId, number: number.toLowerCase() };
 }
 
 /**
@@ -54,8 +55,8 @@ export function approvalTarget(item: InboxNotification): { repoId: string; numbe
 export function pendingApprovalNotifications(
   items: InboxNotification[],
   already: ReadonlySet<string>,
-): { item: InboxNotification; repoId: string; number: number }[] {
-  const out: { item: InboxNotification; repoId: string; number: number }[] = [];
+): { item: InboxNotification; repoId: string; number: string }[] {
+  const out: { item: InboxNotification; repoId: string; number: string }[] = [];
   for (const item of items) {
     if (already.has(item.id)) continue;
     const target = approvalTarget(item);

@@ -5,6 +5,7 @@
 作业等一并清掉；否则 NOT NULL 外键（例如 pull_requests.repository_id）会
 让删除以 IntegrityError 500 收场。
 """
+from tests.test_helpers import make_number
 
 import pytest
 from sqlalchemy import func, select
@@ -52,7 +53,7 @@ async def test_delete_repository_purges_children(async_db):
 
     issue = Issue(
         repository_id=repo_id,
-        issue_number=1,
+        issue_number=make_number(1),
         title="级联删除 Issue",
         author_id=user.id,
     )
@@ -62,7 +63,7 @@ async def test_delete_repository_purges_children(async_db):
 
     pr = PullRequest(
         repository_id=repo_id,
-        pr_number=1,
+        pr_number=make_number(1),
         title="级联删除 PR",
         source_branch="feature",
         target_branch="main",

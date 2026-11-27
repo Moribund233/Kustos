@@ -3,6 +3,7 @@ PR Activity Log 异步测试
 
 测试 Pull Request 活动日志相关的核心功能
 """
+from tests.test_helpers import make_number
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +22,7 @@ async def test_repo(async_db, async_test_user):
 
 @pytest_asyncio.fixture
 async def test_pr(async_db, test_repo, async_test_user):
-    pr = PullRequest(repository_id=test_repo.id, pr_number=1, title="PR1",
+    pr = PullRequest(repository_id=test_repo.id, pr_number=make_number(1), title="PR1",
                       source_branch="f", target_branch="m", author_id=async_test_user.id)
     async_db.add(pr); await async_db.commit(); await async_db.refresh(pr)
     return pr

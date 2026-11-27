@@ -43,6 +43,8 @@ export interface InboxNotification {
   repositoryId: string | null;
   targetType: string | null;
   targetId: string | null;
+  /** 服务端补的跳转编号；targetId 是 UUID，不能当 PR/Issue 编号用。 */
+  targetNumber: string | null;
   isRead: boolean;
   createdAt: string | null;
 }
@@ -55,6 +57,7 @@ interface RawNotification {
   repository_id?: string | null;
   target_type?: string | null;
   target_id?: string | null;
+  target_number?: string | null;
   is_read?: boolean;
   created_at?: string | null;
 }
@@ -69,6 +72,7 @@ function toNotification(raw: RawNotification): InboxNotification {
     repositoryId: raw.repository_id ?? null,
     targetType: raw.target_type ?? null,
     targetId: raw.target_id ?? null,
+    targetNumber: raw.target_number ?? null,
     isRead: raw.is_read ?? false,
     createdAt: raw.created_at ?? null,
   };

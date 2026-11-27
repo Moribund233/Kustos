@@ -63,7 +63,7 @@ async def delete_label(
 @router.post("/{repo_id}/pull-requests/{pr_number}/labels/{label_id}")
 async def add_label_to_pr(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     label_id: uuid.UUID,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
@@ -82,7 +82,7 @@ async def add_label_to_pr(
 @router.delete("/{repo_id}/pull-requests/{pr_number}/labels/{label_id}")
 async def remove_label_from_pr(
     repo_id: uuid.UUID,
-    pr_number: int,
+    pr_number: str,
     label_id: uuid.UUID,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),

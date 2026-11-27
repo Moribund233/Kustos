@@ -347,7 +347,7 @@ export default {
     reviewRequestedToast: "Review request sent.",
     noLinkedIssue: "No linked issues yet.",
     closesOnMergeShort: " · closes on merge",
-    linkIssueInfo: "Write “Fixes #123” in the PR description to link an issue in the same repository.",
+    linkIssueInfo: "Write “Fixes #a1b2c3d4” in the PR description to link an issue in the same repository (8-char short hash works).",
     linkIssue: "Link issue",
     issueNumber: "Issue number",
     linkFailed: "Failed to link the issue.",

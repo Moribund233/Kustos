@@ -3,6 +3,7 @@ Pull Request Service 异步测试
 
 测试 Pull Request 服务层的所有功能
 """
+from tests.test_helpers import make_number
 import pytest
 import pytest_asyncio
 from datetime import datetime
@@ -19,7 +20,7 @@ async def test_pr(async_db: AsyncSession, async_test_repo, async_test_user):
     """创建测试 Pull Request"""
     pr = PullRequest(
         repository_id=async_test_repo.id,
-        pr_number=1,
+        pr_number=make_number(1),
         title="Test PR",
         description="This is a test PR",
         source_branch="feature",

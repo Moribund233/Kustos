@@ -3,6 +3,7 @@ PR Diff Stats 功能异步测试
 
 测试 PR 列表响应中包含 diff_stats 字段
 """
+from tests.test_helpers import make_number
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +23,7 @@ async def test_repo(async_db, async_test_user):
 @pytest.mark.asyncio
 async def test_pr_list_includes_diff_stats(async_db, test_repo, async_test_user):
     pr = PullRequest(
-        repository_id=test_repo.id, pr_number=1, title="PR1",
+        repository_id=test_repo.id, pr_number=make_number(1), title="PR1",
         source_branch="f", target_branch="m", author_id=async_test_user.id,
     )
     async_db.add(pr); await async_db.commit()
@@ -34,7 +35,7 @@ async def test_pr_list_includes_diff_stats(async_db, test_repo, async_test_user)
 @pytest.mark.asyncio
 async def test_pr_list_diff_stats_is_none_by_default(async_db, test_repo, async_test_user):
     pr = PullRequest(
-        repository_id=test_repo.id, pr_number=1, title="PR1",
+        repository_id=test_repo.id, pr_number=make_number(1), title="PR1",
         source_branch="f", target_branch="m", author_id=async_test_user.id,
     )
     async_db.add(pr); await async_db.commit()

@@ -9,6 +9,7 @@
   全绿才通过，pending/running/failure/error/cancelled 阻断；零构建记录时默认
   「无 CI 即通过」，``security.strict_status_checks=true`` 则视为未通过。
 """
+from tests.test_helpers import make_number
 import os
 
 from app.services.repository import branch_service
@@ -106,7 +107,7 @@ async def env(async_db: AsyncSession):
 
     pr = PullRequest(
         repository_id=repo.id,
-        pr_number=1,
+        pr_number=make_number(1),
         title="Protected PR",
         description="needs review",
         source_branch="feature",
@@ -129,7 +130,7 @@ async def test_merge_requires_approval(async_db, env):
 
     with pytest.raises(ValidationException) as exc:
         await pull_request_service.merge_pull_request(
-            async_db, env["repo"].id, 1, env["dev"].id
+            async_db, env["repo"].id, make_number(1), env["dev"].id
         )
     assert exc.value.error_code == "pr_merge_requires_review"
 
@@ -139,13 +140,13 @@ async def test_self_approve_forbidden_regardless_of_role(async_db, env):
     """作者不得批准自己的 PR（即便作者是仓库 owner）"""
     with pytest.raises(ValidationException) as exc:
         await pull_request_service.create_pr_review(
-            async_db, env["repo"].id, 1, env["author"].id, status="approved"
+            async_db, env["repo"].id, make_number(1), env["author"].id, status="approved"
         )
     assert exc.value.error_code == "pr_self_approve_forbidden"
 
     # 仓库 owner 批准自己的 PR 同样禁止（owner 是 PR 作者场景）
     pr2 = PullRequest(
-        repository_id=env["repo"].id, pr_number=2, title="owner PR",
+        repository_id=env["repo"].id, pr_number=make_number(2), title="owner PR",
         source_branch="feature", target_branch="main",
         author_id=env["owner"].id, status="open",
     )
@@ -153,7 +154,7 @@ async def test_self_approve_forbidden_regardless_of_role(async_db, env):
     await async_db.commit()
     with pytest.raises(ValidationException) as exc:
         await pull_request_service.create_pr_review(
-            async_db, env["repo"].id, 2, env["owner"].id, status="approved"
+            async_db, env["repo"].id, make_number(2), env["owner"].id, status="approved"
         )
     assert exc.value.error_code == "pr_self_approve_forbidden"
 
@@ -171,7 +172,7 @@ async def test_self_review_does_not_count_for_merge(async_db, env):
 
     with pytest.raises(ValidationException) as exc:
         await pull_request_service.merge_pull_request(
-            async_db, env["repo"].id, 1, env["dev"].id
+            async_db, env["repo"].id, make_number(1), env["dev"].id
         )
     assert exc.value.error_code == "pr_merge_requires_review"
 
@@ -182,11 +183,11 @@ async def test_merge_with_non_author_approval_succeeds(async_db, env):
         env["repo"].id, "main", {"require_code_review": True}, async_db
     )
     await pull_request_service.create_pr_review(
-        async_db, env["repo"].id, 1, env["dev"].id, status="approved"
+        async_db, env["repo"].id, make_number(1), env["dev"].id, status="approved"
     )
 
     result = await pull_request_service.merge_pull_request(
-        async_db, env["repo"].id, 1, env["dev"].id
+        async_db, env["repo"].id, make_number(1), env["dev"].id
     )
     assert result["status"] == "merged"
 
@@ -198,7 +199,7 @@ async def test_override_forbidden_for_non_admin(async_db, env):
     )
     with pytest.raises(AuthorizationException) as exc:
         await pull_request_service.merge_pull_request(
-            async_db, env["repo"].id, 1, env["dev"].id,
+            async_db, env["repo"].id, make_number(1), env["dev"].id,
             override=True, override_reason="emergency",
         )
     assert exc.value.error_code == "pr_merge_override_forbidden"
@@ -211,7 +212,7 @@ async def test_override_by_owner_merges_and_writes_audit(async_db, env):
     )
 
     result = await pull_request_service.merge_pull_request(
-        async_db, env["repo"].id, 1, env["owner"].id,
+        async_db, env["repo"].id, make_number(1), env["owner"].id,
         override=True, override_reason="emergency hotfix",
     )
     assert result["status"] == "merged"
@@ -229,7 +230,7 @@ async def test_status_checks_pass_without_ci(async_db, env):
         env["repo"].id, "main", {"require_status_checks": True}, async_db
     )
     result = await pull_request_service.merge_pull_request(
-        async_db, env["repo"].id, 1, env["dev"].id
+        async_db, env["repo"].id, make_number(1), env["dev"].id
     )
     assert result["status"] == "merged"
 
@@ -246,7 +247,7 @@ async def test_status_checks_strict_mode_blocks(async_db, env, monkeypatch):
 
     with pytest.raises(ValidationException) as exc:
         await pull_request_service.merge_pull_request(
-            async_db, env["repo"].id, 1, env["dev"].id
+            async_db, env["repo"].id, make_number(1), env["dev"].id
         )
     assert exc.value.error_code == "pr_merge_status_checks_failed"
 
@@ -285,7 +286,7 @@ async def test_status_checks_pass_on_success_build(async_db, env):
     await _add_build(async_db, env, "success")
 
     result = await pull_request_service.merge_pull_request(
-        async_db, env["repo"].id, 1, env["dev"].id
+        async_db, env["repo"].id, make_number(1), env["dev"].id
     )
     assert result["status"] == "merged"
 
@@ -305,7 +306,7 @@ async def test_status_checks_block_on_unfinished_or_failed_build(async_db, env, 
     assert get_config().security.strict_status_checks is False
     with pytest.raises(ValidationException) as exc:
         await pull_request_service.merge_pull_request(
-            async_db, env["repo"].id, 1, env["dev"].id
+            async_db, env["repo"].id, make_number(1), env["dev"].id
         )
     assert exc.value.error_code == "pr_merge_status_checks_failed"
 
@@ -329,6 +330,6 @@ async def test_status_checks_ignore_builds_of_other_commits(async_db, env):
 
     # 本提交无构建记录 → 默认（非严格）"无 CI 即通过"
     result = await pull_request_service.merge_pull_request(
-        async_db, env["repo"].id, 1, env["dev"].id
+        async_db, env["repo"].id, make_number(1), env["dev"].id
     )
     assert result["status"] == "merged"

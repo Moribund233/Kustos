@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "@/shell/icon";
 import { WindowFrame } from "@/shell/window-frame";
 import { relativeTime } from "@/lib/relative-time";
+import { shortHash } from "@/lib/hash";
 import { useRepositories, type Repository } from "@/lib/repos";
 import { useActiveInstance } from "@/lib/session";
 import { usePullRequest, PullsRequestError, type PullRequest, type PullRequestComment } from "@/lib/pulls";
@@ -34,7 +35,7 @@ import type { DiffHunk, DiffLine } from "@/lib/unified-diff";
  * 原型里有、而这个平台没有后端支撑的部分（CI 检查记录、提交数）不画假数据：
  * 检查面板改为解释"本实例没有 CI"，检查项位置留空态。
  */
-export function ReviewWindow({ prNumber, repoId }: { prNumber: number | null; repoId: string | null }) {
+export function ReviewWindow({ prNumber, repoId }: { prNumber: string | null; repoId: string | null }) {
   const { t } = useTranslation();
   const repos = useRepositories();
 
@@ -87,7 +88,7 @@ function ReviewSurface({
   repos,
 }: {
   repoId: string;
-  prNumber: number;
+  prNumber: string;
   repos: Repository[];
 }) {
   const { t } = useTranslation();
@@ -129,7 +130,7 @@ function ReviewSurface({
   if (detail.isLoading) return <Center>{t("pulls.loading")}</Center>;
 
   if (!pr) {
-    return <Center>{errorText(detail.error, t, `#${prNumber}`)}</Center>;
+    return <Center>{errorText(detail.error, t, `#${shortHash(prNumber)}`)}</Center>;
   }
 
   const isOpen = pr.status === "open";

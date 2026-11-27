@@ -7,6 +7,7 @@ import { INSTANCE_SECTION, NAV_SECTIONS } from "@/components/layout/nav-sections
 import { useAuthStore } from "@/stores/auth-store";
 import { api } from "@/lib/api/client";
 import { useApiQuery } from "@/lib/api/hooks";
+import { shortHash } from "@/lib/hash";
 import { navItemHref, useRepoAddress, useRepoBase } from "@/lib/repo-route";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useRepoStore } from "@/stores/repo-store";
@@ -15,8 +16,8 @@ import { useUiStore } from "@/stores/ui-store";
 /** GET /api/v1/search/global 的返回体。 */
 interface GlobalSearchResult {
   repositories: { repository_id: string; name: string; path: string }[];
-  issues: { repository_id: string; repository_path: string; issue_number: number; title: string }[];
-  pull_requests: { repository_id: string; repository_path: string; pr_number: number; title: string }[];
+  issues: { repository_id: string; repository_path: string; issue_number: string; title: string }[];
+  pull_requests: { repository_id: string; repository_path: string; pr_number: string; title: string }[];
 }
 
 /** GET /api/v1/search/code 的返回体（按仓库聚合的代码命中）。 */
@@ -162,7 +163,7 @@ export function CommandPaletteProvider() {
             id: `search-issue-${issue.repository_id}-${issue.issue_number}`,
             label: issue.title,
             group: t("command.groupIssues"),
-            hint: `${issue.repository_path}#${issue.issue_number}`,
+            hint: `${issue.repository_path}#${shortHash(issue.issue_number)}`,
             onSelect: () =>
               navigate(`/${issue.repository_path}/issues?issue=${issue.issue_number}`),
           })),
@@ -170,7 +171,7 @@ export function CommandPaletteProvider() {
             id: `search-pr-${pr.repository_id}-${pr.pr_number}`,
             label: pr.title,
             group: t("command.groupPullRequests"),
-            hint: `${pr.repository_path}#${pr.pr_number}`,
+            hint: `${pr.repository_path}#${shortHash(pr.pr_number)}`,
             onSelect: () =>
               navigate(`/${pr.repository_path}/pull-requests?pr=${pr.pr_number}`),
           })),

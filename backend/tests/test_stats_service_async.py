@@ -1,3 +1,4 @@
+from tests.test_helpers import make_number
 import uuid
 import pytest
 import pytest_asyncio
@@ -20,10 +21,10 @@ async def repo_with_data(async_db, async_test_user):
     async_db.add(member)
     star = Stargazer(repository_id=repo.id, user_id=async_test_user.id)
     async_db.add(star)
-    pr = PullRequest(repository_id=repo.id, pr_number=1, title="PR1", source_branch="f",
+    pr = PullRequest(repository_id=repo.id, pr_number=make_number(1), title="PR1", source_branch="f",
                       target_branch="m", author_id=async_test_user.id, status="open")
     async_db.add(pr); await async_db.commit(); await async_db.refresh(pr)
-    issue = Issue(repository_id=repo.id, issue_number=1, title="Issue1",
+    issue = Issue(repository_id=repo.id, issue_number=make_number(1), title="Issue1",
                    author_id=async_test_user.id, status="open")
     async_db.add(issue)
     review = PRReview(pull_request_id=pr.id, reviewer_id=async_test_user.id, status="approved")

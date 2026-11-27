@@ -7,6 +7,9 @@ import {
   toReviewerEntries,
 } from "@/lib/pr-reviewers";
 
+/** 32 位十六进制编号的测试替身。 */
+const H = (n: number) => n.toString(16).padStart(8, "0");
+
 /**
  * 评审面数据层的纯逻辑测试。
  *
@@ -213,8 +216,8 @@ describe("toBranchProtection", () => {
 
 describe("prReviewKeys", () => {
   it("同一组参数算出同一个键，不同 PR / 分支互不命中", () => {
-    expect(prReviewKeys.reviewers("r1", 42)).toEqual(prReviewKeys.reviewers("r1", 42));
-    expect(prReviewKeys.reviewers("r1", 42)).not.toEqual(prReviewKeys.reviewers("r1", 43));
+    expect(prReviewKeys.reviewers("r1", H(42))).toEqual(prReviewKeys.reviewers("r1", H(42)));
+    expect(prReviewKeys.reviewers("r1", H(42))).not.toEqual(prReviewKeys.reviewers("r1", H(43)));
 
     // 分支名带斜杠也是普通字符串，不需要额外归一化。
     expect(prReviewKeys.protection("r1", "feature/x")).not.toEqual(
@@ -225,14 +228,14 @@ describe("prReviewKeys", () => {
   it("null 参数收敛成稳定的空值，不让键在两次渲染间抖动", () => {
     // hook 在拿到仓库 id 之前也会算键；若 null 与 "" 算出不同的键，
     // 缓存会在每次渲染后失效一次。
-    expect(prReviewKeys.reviewers(null, null)).toEqual(prReviewKeys.reviewers("", 0));
+    expect(prReviewKeys.reviewers(null, null)).toEqual(prReviewKeys.reviewers("", ""));
     expect(prReviewKeys.protection(null, null)).toEqual(prReviewKeys.protection("", ""));
   });
 
   it("评审人键与分支保护键分属不同命名空间", () => {
     const key = prReviewKeys.protection("r1", "main");
     expect(key[0]).toBe("branch-protection");
-    expect(prReviewKeys.reviewers("r1", 1)[0]).toBe("pr-reviewers");
+    expect(prReviewKeys.reviewers("r1", H(1))[0]).toBe("pr-reviewers");
   });
 });
 

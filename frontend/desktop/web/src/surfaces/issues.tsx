@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/shell/icon";
 import { relativeTime } from "@/lib/relative-time";
+import { shortHash } from "@/lib/hash";
 import { useRepositories, type Repository } from "@/lib/repos";
 import {
   ISSUE_SEGMENTS,
@@ -60,7 +61,7 @@ export interface IssuesState {
 export function useIssuesSurface(preferredRepoId: string | null = null): IssuesState {
   const [manualRepoId, setManualRepoId] = useState<string | null>(null);
   const [segment, setSegment] = useState<IssueSegment>("open");
-  const [selectedNumber, setSelectedNumber] = useState<number | null>(null);
+  const [selectedNumber, setSelectedNumber] = useState<string | null>(null);
 
   const repos = useRepositories();
   const visible = repos.data ?? [];
@@ -197,7 +198,7 @@ export function IssuesList({ state }: { state: IssuesSurfaceState }) {
                   {issue.title}
                 </span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-[var(--color-muted-2)]">
-                  <span className="shrink-0">#{issue.number}</span>
+                  <span className="shrink-0" title={issue.number}>#{shortHash(issue.number)}</span>
                   {issue.priority && (
                     <span className="shrink-0 rounded border border-[var(--color-edge-2)] px-1 text-[9.5px]">
                       {issue.priority}
@@ -248,7 +249,7 @@ export function IssuesDetail({ state }: { state: IssuesSurfaceState }) {
     <>
       <div className="shrink-0 border-b border-[var(--color-edge-1)] px-5 pt-[13px] pb-[11px]">
         <div className="flex items-center gap-[7px] text-[10px] tracking-[0.14em] text-[var(--color-faint)] uppercase">
-          <span>#{issue.number}</span>
+          <span title={issue.number}>#{shortHash(issue.number)}</span>
           <span>·</span>
           <span>{issue.status}</span>
           {issue.priority && (
@@ -336,7 +337,7 @@ export function IssuesInspector({ state }: { state: IssuesSurfaceState }) {
       <div className="min-h-0 flex-1 overflow-auto px-3 pt-2.5 pb-6">
         <SectionLabel>{t("issues.inspector.sectionIssue")}</SectionLabel>
         <dl>
-          <KV k={t("issues.inspector.number")} v={issue ? `#${issue.number}` : "—"} mono />
+          <KV k={t("issues.inspector.number")} v={issue ? `#${shortHash(issue.number)}` : "—"} mono />
           <KV k={t("issues.inspector.state")} v={issue?.status ?? "—"} />
           <KV k={t("issues.inspector.author")} v={issue?.author?.username ?? "—"} />
           <KV k={t("issues.state")} v={issue?.priority ?? "—"} />

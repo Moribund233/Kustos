@@ -16,7 +16,7 @@ export interface PrUser {
 
 /** PR 列表项（build_pr_response，页头跳转只需要编号）。 */
 export interface PrListItem {
-  pr_number: number;
+  pr_number: string;
   title: string;
   status: string;
 }
@@ -59,7 +59,7 @@ export interface PrReview {
 /** PR 详情（GET /pull-requests/{pr_number}，include_details 附带评论与评审）。 */
 export interface PrDetail {
   id: string;
-  pr_number: number;
+  pr_number: string;
   title: string;
   description?: string | null;
   source_branch: string;
@@ -119,7 +119,7 @@ export interface ReviewerRow {
 /** 关联 Issue（GET /issues，build_pr_linked_issue_response）。 */
 export interface PrLinkedIssue {
   id: string;
-  issue_number: number;
+  issue_number: string;
   title: string;
   status: string;
   priority?: string | null;

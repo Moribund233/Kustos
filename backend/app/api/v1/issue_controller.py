@@ -49,7 +49,7 @@ router = APIRouter(
 
 class IssueLinkPRRequest(BaseModel):
     """关联 PR 请求体"""
-    pr_number: int = Field(..., gt=0, description="同仓库内的 PR 编号")
+    pr_number: str = Field(..., min_length=8, max_length=32, pattern=r"^[0-9a-f]+$", description="同仓库内的 PR 编号")
     closes_on_merge: bool = Field(default=True, description="该 PR 合并时自动关闭此 Issue")
 
 
@@ -173,18 +173,18 @@ class IssueFilterRequest(BaseModel):
 
 class BatchIssueNumbersRequest(BaseModel):
     """批量操作请求体"""
-    issue_numbers: List[int] = Field(..., description="Issue 编号列表", min_length=1)
+    issue_numbers: List[str] = Field(..., description="Issue 编号列表", min_length=1)
 
 
 class BatchUpdateRequest(BaseModel):
     """批量更新请求体"""
-    issue_numbers: List[int] = Field(..., description="Issue 编号列表", min_length=1)
+    issue_numbers: List[str] = Field(..., description="Issue 编号列表", min_length=1)
     updates: Dict[str, Any] = Field(..., description="更新字段")
 
 
 class BatchLabelsRequest(BaseModel):
     """批量标签操作请求体"""
-    issue_numbers: List[int] = Field(..., description="Issue 编号列表", min_length=1)
+    issue_numbers: List[str] = Field(..., description="Issue 编号列表", min_length=1)
     label_ids: List[uuid.UUID] = Field(..., description="标签ID列表", min_length=1)
 
 
@@ -371,7 +371,7 @@ async def batch_remove_labels(
 @router.get("/{repo_id}/issues/{issue_number}")
 async def get_issue(
     repo_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -396,7 +396,7 @@ async def get_issue(
 @router.patch("/{repo_id}/issues/{issue_number}")
 async def update_issue(
     repo_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     data: IssueUpdateRequest,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user)
@@ -430,7 +430,7 @@ async def update_issue(
 @router.post("/{repo_id}/issues/{issue_number}/close")
 async def close_issue(
     repo_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -457,7 +457,7 @@ async def close_issue(
 @router.post("/{repo_id}/issues/{issue_number}/reopen")
 async def reopen_issue(
     repo_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -486,7 +486,7 @@ async def reopen_issue(
 @router.get("/{repo_id}/issues/{issue_number}/comments")
 async def list_issue_comments(
     repo_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -510,7 +510,7 @@ async def list_issue_comments(
 @router.post("/{repo_id}/issues/{issue_number}/comments")
 async def create_issue_comment(
     repo_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     data: IssueCommentCreateRequest,
     request: Request,
     db: AsyncSession = Depends(get_async_db),
@@ -561,7 +561,7 @@ async def create_issue_comment(
 @router.get("/{repo_id}/issues/{issue_number}/pull-requests")
 async def list_issue_linked_prs(
     repo_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     db: AsyncSession = Depends(get_async_db),
 ):
     """列出关联该 Issue 的 PR。"""
@@ -573,7 +573,7 @@ async def list_issue_linked_prs(
 @router.post("/{repo_id}/issues/{issue_number}/pull-requests", status_code=201)
 async def link_issue_pr(
     repo_id: uuid.UUID,
-    issue_number: int,
+    issue_number: str,
     data: IssueLinkPRRequest,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
@@ -592,8 +592,8 @@ async def link_issue_pr(
 @router.delete("/{repo_id}/issues/{issue_number}/pull-requests/{pr_number}")
 async def unlink_issue_pr(
     repo_id: uuid.UUID,
-    issue_number: int,
-    pr_number: int,
+    issue_number: str,
+    pr_number: str,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
 ):

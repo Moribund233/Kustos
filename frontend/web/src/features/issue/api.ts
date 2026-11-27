@@ -27,7 +27,7 @@ export interface ApiLabel {
 /** 后端 Issue（response_builder.build_issue_response）。 */
 export interface ApiIssue {
   id: string;
-  issue_number: number;
+  issue_number: string;
   title: string;
   description?: string | null;
   status: string;
@@ -39,7 +39,7 @@ export interface ApiIssue {
   labels?: ApiLabel[];
   closed_by?: ApiUser | null;
   pull_requests?: {
-    pr_number: number;
+    pr_number: string;
     title: string;
     status: string;
     closes_on_merge?: boolean;
@@ -248,7 +248,7 @@ export async function fetchFilteredIssues(
 }
 
 /** 拉取 Issue 详情。 */
-export async function fetchIssueDetail(repoId: string, issueNumber: number): Promise<Issue> {
+export async function fetchIssueDetail(repoId: string, issueNumber: string): Promise<Issue> {
   const res = await api.GET("/api/v1/repositories/{repo_id}/issues/{issue_number}", {
     params: { path: { repo_id: repoId, issue_number: issueNumber } },
   });
@@ -257,7 +257,7 @@ export async function fetchIssueDetail(repoId: string, issueNumber: number): Pro
 }
 
 /** 拉取 Issue 评论时间线（升序）。 */
-export async function fetchIssueComments(repoId: string, issueNumber: number): Promise<IssueComment[]> {
+export async function fetchIssueComments(repoId: string, issueNumber: string): Promise<IssueComment[]> {
   const res = await api.GET("/api/v1/repositories/{repo_id}/issues/{issue_number}/comments", {
     params: { path: { repo_id: repoId, issue_number: issueNumber } },
   });
@@ -275,7 +275,7 @@ export async function fetchIssueLabels(repoId: string): Promise<ApiLabel[]> {
 }
 
 /** 关闭 Issue，返回更新后的视图 Issue。 */
-export async function closeIssue(repoId: string, issueNumber: number): Promise<Issue> {
+export async function closeIssue(repoId: string, issueNumber: string): Promise<Issue> {
   const res = await api.POST("/api/v1/repositories/{repo_id}/issues/{issue_number}/close", {
     params: { path: { repo_id: repoId, issue_number: issueNumber } },
   });
@@ -284,7 +284,7 @@ export async function closeIssue(repoId: string, issueNumber: number): Promise<I
 }
 
 /** 重新打开 Issue，返回更新后的视图 Issue。 */
-export async function reopenIssue(repoId: string, issueNumber: number): Promise<Issue> {
+export async function reopenIssue(repoId: string, issueNumber: string): Promise<Issue> {
   const res = await api.POST("/api/v1/repositories/{repo_id}/issues/{issue_number}/reopen", {
     params: { path: { repo_id: repoId, issue_number: issueNumber } },
   });
@@ -293,7 +293,7 @@ export async function reopenIssue(repoId: string, issueNumber: number): Promise<
 }
 
 /** 提交评论（正文为 Markdown 原文）。 */
-export async function postIssueComment(repoId: string, issueNumber: number, content: string): Promise<IssueComment> {
+export async function postIssueComment(repoId: string, issueNumber: string, content: string): Promise<IssueComment> {
   const res = await api.POST("/api/v1/repositories/{repo_id}/issues/{issue_number}/comments", {
     params: { path: { repo_id: repoId, issue_number: issueNumber } },
     body: { content },
@@ -327,7 +327,7 @@ export async function postIssueComment(repoId: string, issueNumber: number, cont
  */
 export async function updateIssue(
   repoId: string,
-  issueNumber: number,
+  issueNumber: string,
   patch: {
     title?: string;
     description?: string | null;

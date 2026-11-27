@@ -6,6 +6,7 @@
    去重与「不给发起者发自己刚做的事」必须成立；
 2. **偏好折算**——事件类型到偏好开关的映射，以及「开关关掉就不写库」。
 """
+from tests.test_helpers import make_number
 import uuid
 
 import pytest
@@ -286,7 +287,7 @@ async def test_notification_list_carries_navigation_fields(async_db: AsyncSessio
         async_db,
         repository_id=async_test_repo.id,
         pr_id=uuid.uuid4(),
-        pr_number=7,
+        pr_number=make_number(7),
         title="Fix",
         actor_id=async_test_user.id,
         actor_username=async_test_user.username,

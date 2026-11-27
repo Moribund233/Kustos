@@ -107,7 +107,7 @@ erDiagram
 
 | 表 | ORM | 关键字段 | 约束/索引 | 说明 |
 | --- | --- | --- | --- | --- |
-| `pull_requests` | `PullRequest` | repository_id, pr_number, title, description, source/target_branch, author_id, status, is_draft, merged_by, merged_commit_hash | `(repo, pr_number)` 唯一 | open/merged/closed |
+| `pull_requests` | `PullRequest` | repository_id, pr_number, title, description, source/target_branch, author_id, status, is_draft, merged_by, merged_commit_hash | `(repo, pr_number)` 唯一 | UUID 派生的 32 位十六进制编号，界面显示前 8 位；open/merged/closed |
 | `pr_comments` | `PRComment` | pull_request_id, author_id, content, file_path, line_number, commit_hash, parent_id | — | 支持行级与回复 |
 | `pr_reviews` | `PRReview` | pull_request_id, reviewer_id, status, comment | — | 已提交的评审结论：pending/approved/changes_requested |
 | `pr_review_requests` | `PRReviewRequest` | pull_request_id, reviewer_id, requested_by | `(pr, reviewer)` 唯一 | 评审请求；state 由 `pr_reviews` 推导，未提交即 pending |
@@ -115,7 +115,7 @@ erDiagram
 | `pr_activities` | `PRActivity` | pull_request_id, actor_id, action, details | — | PR 活动流（含 merge_override 审计） |
 | `pr_label_definitions` | `PRLabel` | repository_id, name, color, description | — | 仓库级 PR 标签定义 |
 | `pr_labels` | 关联表 | pull_request_id, pr_label_id | — | PR ↔ 标签 |
-| `issues` | `Issue` | repository_id, issue_number, title, description, author_id, status, priority, assignee_id, closed_by | `(repo, issue_number)` 唯一 | open/closed |
+| `issues` | `Issue` | repository_id, issue_number, title, description, author_id, status, priority, assignee_id, closed_by | `(repo, issue_number)` 唯一 | UUID 派生的 32 位十六进制编号，界面显示前 8 位；open/closed |
 | `issue_comments` | `IssueComment` | issue_id, author_id, content | — | — |
 | `labels` | `Label` | repository_id, name, color, description | — | Issue 标签 |
 | `issue_labels` | 关联表 | issue_id, label_id | — | Issue ↔ 标签 |

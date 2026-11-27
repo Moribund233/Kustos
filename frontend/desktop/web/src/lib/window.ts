@@ -53,6 +53,6 @@ export function openWindow(kind: "main" | "review"): void {
  *	repoId: PR 所属仓库
  *	prNumber: 仓库内的 PR 编号
  */
-export function openReviewWindow(repoId: string, prNumber: number): void {
+export function openReviewWindow(repoId: string, prNumber: string): void {
   void WindowService.OpenWindowWith("review", reviewRouteValue(repoId, prNumber));
 }
