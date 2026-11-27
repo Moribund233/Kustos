@@ -4,7 +4,7 @@ import pytest
 from app.services.agent import tool_registry as tr
 from app.services.agent.providers import ModelReply, ToolCallRequest
 from app.services.agent.runtime import AgentRuntime
-from app.services.agent.tool_registry import ToolContext, ToolSpec
+from app.services.agent.tool_registry import SCOPE_WRITE, ToolContext, ToolSpec
 from app.services.agent.tools_server import load_server_tools
 
 
@@ -148,6 +148,137 @@ async def test_runtime_cancel_stops_mid_batch():
     )
     assert out.status == "cancelled"
     assert flag["value"] is True  # 循环感知到取消后主动收尾即可，不保证执行到底
+
+
+@pytest.mark.asyncio
+async def test_runtime_batches_write_approvals_in_one_round(monkeypatch):
+    """同一轮模型的多个写调用只挂起一次；一次决定映射覆盖全部调用"""
+    calls = []
+
+    async def _allow_write(self, ctx):
+        return True
+
+    monkeypatch.setattr(AgentRuntime, "_can_write", _allow_write)
+
+    async def handler(ctx, args):
+        calls.append(args.get("n"))
+        return {"ok": True}
+
+    load_server_tools()
+    specs = [
+        ToolSpec(
+            name=f"_batch_write_{i}", description="d", parameters={"type": "object"},
+            handler=handler, scope=SCOPE_WRITE, requires_approval=True,
+        )
+        for i in (1, 2)
+    ]
+    for spec in specs:
+        tr.register_tool(spec)
+    try:
+        provider = _FakeProvider([
+            ModelReply(content=None, tool_calls=[
+                ToolCallRequest(id="1", name="_batch_write_1", arguments={"n": 1}),
+                ToolCallRequest(id="2", name="_batch_write_2", arguments={"n": 2}),
+            ]),
+            ModelReply(content="done", tool_calls=[]),
+        ])
+        ctx = ToolContext(db=None, repository_id=None, user_id=None)
+
+        pending = await AgentRuntime(provider=provider).run(ctx, "q")
+        assert pending.status == "awaiting_approval"
+        batch = pending.pending["tool_calls"]
+        assert {c["tool_call_id"] for c in batch} == {"1", "2"}
+        assert len(batch) == 2
+
+        resumed = await AgentRuntime(provider=provider).run(
+            ctx, "q", history=pending.messages,
+            approvals={"1": "approved", "2": "approved"},
+        )
+        assert resumed.answer == "done"
+        assert sorted(calls) == [1, 2]
+    finally:
+        for spec in specs:
+            tr._REGISTRY.pop(spec.name, None)
+
+
+@pytest.mark.asyncio
+async def test_runtime_auto_approved_write_runs_without_pause(monkeypatch):
+    """白名单内写工具免审批；带内存密钥（allow_write=False）的作业其余写调用直接拒绝，不挂起"""
+    calls = []
+
+    async def _allow_write(self, ctx):
+        return True
+
+    monkeypatch.setattr(AgentRuntime, "_can_write", _allow_write)
+
+    async def handler(ctx, args):
+        calls.append(args.get("n"))
+        return {"ok": True}
+
+    load_server_tools()
+    specs = [
+        ToolSpec(
+            name=f"_auto_write_{i}", description="d", parameters={"type": "object"},
+            handler=handler, scope=SCOPE_WRITE, requires_approval=True,
+        )
+        for i in (1, 2)
+    ]
+    for spec in specs:
+        tr.register_tool(spec)
+    try:
+        provider = _FakeProvider([
+            ModelReply(content=None, tool_calls=[
+                ToolCallRequest(id="1", name="_auto_write_1", arguments={"n": 1}),
+                ToolCallRequest(id="2", name="_auto_write_2", arguments={"n": 2}),
+            ]),
+            ModelReply(content="done", tool_calls=[]),
+        ])
+        # allow_write=False = 请求自带 api_key 的作业；只有白名单内的写可执行
+        ctx = ToolContext(
+            db=None, repository_id=None, user_id=None,
+            allow_write=False, auto_approve_tools=frozenset({"_auto_write_1"}),
+        )
+        results = []
+
+        async def on_step(kind, name, content, data):
+            if kind == "tool_result":
+                results.append(data)
+
+        out = await AgentRuntime(provider=provider).run(ctx, "q", on_step)
+        assert out.status == "answered" and out.answer == "done"
+        assert calls == [1]
+        assert any("error" in r for r in results)
+    finally:
+        for spec in specs:
+            tr._REGISTRY.pop(spec.name, None)
+
+
+@pytest.mark.asyncio
+async def test_commit_file_approval_preview_diff(monkeypatch):
+    """审批卡预读 propose 内容与原文件的差异，而不是让人盲批整段 JSON"""
+    from app.services.agent.tools_write import approval_preview
+
+    async def fake_blob(repo_path, ref="HEAD", path=""):
+        return {"content": "alpha\nbeta\n"}
+
+    monkeypatch.setattr(
+        "app.services.repository.repository_browser_service.get_blob_content", fake_blob
+    )
+    item = {
+        "tool_call_id": "1",
+        "tool": "commit_file",
+        "arguments": {"path": "a.txt", "content": "alpha\ngamma\n"},
+    }
+    ctx = ToolContext(db=None, repository_id=None, user_id=None, repo_path="/r")
+    await approval_preview(ctx, item, 4000)
+    preview = item["preview"]
+    assert preview["kind"] == "diff"
+    assert "-beta" in preview["text"] and "+gamma" in preview["text"]
+    assert preview["truncated"] is False
+
+    await approval_preview(ctx, item, 32)
+    assert item["preview"]["truncated"] is True
+    assert len(item["preview"]["text"]) <= 32
 
 
 @pytest.mark.asyncio

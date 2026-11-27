@@ -63,7 +63,7 @@ import {
   useAgentStepStream,
   type AgentDeltas,
 } from "@/features/agent/lib/use-agent-step-stream";
-import type { AgentRun, RunStatus, RunStep } from "@/features/agent/types";
+import type { AgentRun, ApprovalPreview, RunStatus, RunStep } from "@/features/agent/types";
 import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import i18n from "@/lib/i18n";
@@ -105,8 +105,19 @@ interface AgentJobDto {
   prompt_tokens: number;
   completion_tokens: number;
   cached_tokens: number;
-  /** 仅 awaiting_approval 时非空：{tool_call_id, tool, arguments}。 */
-  pending_approval: { tool_call_id: string; tool: string; arguments: Record<string, unknown> } | null;
+  /** 仅 awaiting_approval 时非空；tool_calls 为同批全部待批调用（详见后端 pending_approval）。 */
+  pending_approval: {
+    tool_call_id: string;
+    tool: string;
+    arguments: Record<string, unknown>;
+    preview?: ApprovalPreview;
+    tool_calls?: {
+      tool_call_id: string;
+      tool: string;
+      arguments: Record<string, unknown>;
+      preview?: ApprovalPreview;
+    }[];
+  } | null;
   started_at: string | null;
   finished_at: string | null;
   created_at: string | null;
@@ -153,11 +164,15 @@ async function fetchSteps(repoId: string, jobId: string): Promise<AgentStepDto[]
 /** 发一轮话；带 session_id 即续接同一会话，不带则开新会话。 */
 async function createJob(
   repoId: string,
-  body: { prompt: string; sessionId: string | null },
+  body: { prompt: string; sessionId: string | null; budgetTier: "standard" | "quick" },
 ): Promise<AgentJobDto> {
   const res = await api.POST("/api/v1/repositories/{repo_id}/agent/jobs", {
     params: { path: { repo_id: repoId } },
-    body: { prompt: body.prompt, session_id: body.sessionId },
+    body: {
+      prompt: body.prompt,
+      session_id: body.sessionId,
+      budget_tier: body.budgetTier,
+    },
   });
   if (res.error) throw new Error(errDetail(res.error));
   return res.data as AgentJobDto;
@@ -272,6 +287,7 @@ function headline(prompt: string): string {
 function mapJob(dto: AgentJobDto, repoName: string, steps: RunStep[] = []): AgentRun {
   const lastAssistant = [...steps].reverse().find((step) => step.type === "assistant");
   const pending = dto.pending_approval;
+  const pendingCalls = pending?.tool_calls?.length ? pending.tool_calls : pending ? [pending] : [];
   return {
     id: dto.id,
     title: headline(dto.prompt),
@@ -287,10 +303,18 @@ function mapJob(dto: AgentJobDto, repoName: string, steps: RunStep[] = []): Agen
     streaming: dto.status === "running",
     steps,
     approval:
-      dto.status === "awaiting_approval" && pending
+      dto.status === "awaiting_approval" && pendingCalls.length
         ? {
-            tool: pending.tool,
-            args: argRows(pending.arguments),
+            tool: pending!.tool,
+            args: argRows(pending!.arguments),
+            calls: pendingCalls.map((call) => ({
+              tool: call.tool,
+              // 有 diff 预览时不再重复贴整段文件内容
+              args: argRows(call.arguments).filter(
+                ([key]) => !(call.preview && key === "content"),
+              ),
+              preview: call.preview,
+            })),
             reason: i18n.t("agent.writeReason"),
             note: i18n.t("agent.writeNote"),
           }
@@ -349,6 +373,7 @@ export function AgentPage() {
   const queryClient = useQueryClient();
 
   const [draft, setDraft] = useState("");
+  const [budgetTier, setBudgetTier] = useState<"standard" | "quick">("standard");
   /** 正在起草一条全新对话（不续接任何会话）。 */
   const [fresh, setFresh] = useState(false);
   /** 用量明细弹窗。 */
@@ -391,7 +416,10 @@ export function AgentPage() {
     void queryClient.invalidateQueries({ queryKey: ["agent-job-steps", repo.id] });
   }
 
-  const send = useApiMutation<AgentJobDto, { prompt: string; sessionId: string | null }>(
+  const send = useApiMutation<
+    AgentJobDto,
+    { prompt: string; sessionId: string | null; budgetTier: "standard" | "quick" }
+  >(
     (vars) => createJob(repo!.id, vars),
     {
       onSuccess: (job) => {
@@ -427,7 +455,7 @@ export function AgentPage() {
   function submit() {
     const prompt = draft.trim();
     if (!prompt || send.isPending) return;
-    send.mutate({ prompt, sessionId: selected?.id ?? null });
+    send.mutate({ prompt, sessionId: selected?.id ?? null, budgetTier });
   }
 
   if (!repo) {
@@ -536,6 +564,25 @@ export function AgentPage() {
               deciding={decide.isPending}
               stopping={stop.isPending}
             />
+
+            <div className="border-edge-2 bg-ink-850/40 flex shrink-0 items-center gap-[6px] border-t px-[18px] pt-2 text-2xs">
+              <span className="text-faint">{t("agent.budgetTierLabel")}</span>
+              {(["standard", "quick"] as const).map((tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  onClick={() => setBudgetTier(tier)}
+                  disabled={send.isPending}
+                  className={
+                    budgetTier === tier
+                      ? "border-amber bg-amber/10 text-amber rounded-md border px-2 py-[3px] font-medium disabled:opacity-60"
+                      : "border-edge-2 text-muted-2 hover:text-bone-2 rounded-md border px-2 py-[3px] disabled:opacity-60"
+                  }
+                >
+                  {t(`agent.budgetTier.${tier}`)}
+                </button>
+              ))}
+            </div>
 
             <MarkdownComposer
               value={draft}
@@ -978,18 +1025,32 @@ function ApprovalCard({
         </StatusPill>
       </div>
       <div className="flex flex-col gap-[9px] px-3 py-[11px]">
-        <span className="border-amber/[0.3] bg-ink-950/40 text-amber inline-flex h-6 w-fit items-center gap-[5px] rounded-md border px-2 font-mono text-2xs">
-          <Terminal className="size-[11px]" aria-hidden="true" />
-          {pending.tool}
-        </span>
-        <div className="border-edge-1 bg-ink-950/60 rounded-md border px-2.5 py-2 font-mono text-2xs leading-[1.6] shadow-[inset_0_1px_6px_rgba(0,0,0,0.28)]">
-          {pending.args.map(([key, value]) => (
-            <div key={key} className="grid grid-cols-[64px_minmax(0,1fr)] gap-2 py-px">
-              <span className="text-faint">{key}</span>
-              <span className="text-bone-2 overflow-wrap-anywhere">{value}</span>
+        {pending.calls.map((call, index) => (
+          <div key={`${call.tool}-${index}`} className="flex flex-col gap-[6px]">
+            <span className="border-amber/[0.3] bg-ink-950/40 text-amber inline-flex h-6 w-fit items-center gap-[5px] rounded-md border px-2 font-mono text-2xs">
+              <Terminal className="size-[11px]" aria-hidden="true" />
+              {call.tool}
+              {pending.calls.length > 1 ? ` · ${index + 1}/${pending.calls.length}` : ""}
+            </span>
+            {call.preview && (
+              <div className="border-edge-1 bg-ink-950/60 rounded-md border px-2.5 py-2 font-mono text-2xs leading-[1.6]">
+                <span className="text-faint block">{call.preview.title}</span>
+                <pre className="text-bone-2 mt-1 max-h-[180px] overflow-auto whitespace-pre-wrap">
+                  {call.preview.text}
+                  {call.preview.truncated ? "…" : ""}
+                </pre>
+              </div>
+            )}
+            <div className="border-edge-1 bg-ink-950/60 rounded-md border px-2.5 py-2 font-mono text-2xs leading-[1.6] shadow-[inset_0_1px_6px_rgba(0,0,0,0.28)]">
+              {call.args.map(([key, value]) => (
+                <div key={key} className="grid grid-cols-[64px_minmax(0,1fr)] gap-2 py-px">
+                  <span className="text-faint">{key}</span>
+                  <span className="text-bone-2 overflow-wrap-anywhere">{value}</span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
         <div>
           <p className="text-muted text-xs leading-[1.55]">{pending.reason}</p>
           <p className="text-faint mt-[5px] text-2xs leading-[1.5]">{pending.note}</p>

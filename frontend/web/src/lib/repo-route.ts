@@ -10,6 +10,7 @@ import { useRepoStore } from "@/stores/repo-store";
  * `repo-store.current` 只是这份地址的缓存，供页面读取当前仓库对象。
  */
 export const REPO_SEGMENTS = [
+  "overview",
   "code",
   "commits",
   "issues",

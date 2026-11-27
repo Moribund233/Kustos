@@ -1,4 +1,4 @@
-import { Code2, History, Package, PlayCircle, Settings } from "lucide-react";
+import { Code2, History, LayoutDashboard, Package, PlayCircle, Settings } from "lucide-react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
@@ -24,6 +24,7 @@ export function RepoTabs() {
   const base = useRepoBase();
 
   const tabs: { id: RepoSegment; icon: typeof Code2; label: string }[] = [
+    { id: "overview", icon: LayoutDashboard, label: t("nav.overview") },
     { id: "code", icon: Code2, label: t("nav.code") },
     { id: "commits", icon: History, label: t("nav.commits") },
     { id: "actions", icon: PlayCircle, label: t("nav.actions") },

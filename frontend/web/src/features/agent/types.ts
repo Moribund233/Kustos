@@ -27,6 +27,21 @@ export interface TextStep {
 
 export type RunStep = ToolStep | TextStep;
 
+/** 写工具审批预览：commit_file 给有界 diff，PR 给分支摘要。 */
+export interface ApprovalPreview {
+  kind: "diff" | "info";
+  title: string;
+  text: string;
+  truncated?: boolean;
+}
+
+/** 审批卡中的一次待批写调用。 */
+export interface ApprovalCall {
+  tool: string;
+  args: [string, string][];
+  preview?: ApprovalPreview;
+}
+
 export interface AgentRun {
   id: string;
   title: string;
@@ -49,6 +64,8 @@ export interface AgentRun {
   approval?: {
     tool: string;
     args: [string, string][];
+    /** 同批待批写调用（可能多于一个，一次决策覆盖全部）。 */
+    calls: ApprovalCall[];
     reason: string;
     note: string;
   };

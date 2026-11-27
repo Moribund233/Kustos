@@ -107,6 +107,7 @@ class AgentService:
         model: Optional[str] = None,
         source_room_id: Optional[uuid.UUID] = None,
         origin: str = "user",
+        budget_tier: Optional[str] = None,
     ) -> AgentJob:
         """创建并投递一个 Agent 作业。
 
@@ -209,6 +210,7 @@ class AgentService:
             source_room_id=source_room_id,
             # 作业来源：trigger = 触发器自主作业（运行时只读，见 process_job）
             origin=origin,
+            budget_tier=budget_tier or "standard",
         )
         db.add(job)
         await db.flush()  # 先取 id（python 侧默认值在 flush 时生成）
@@ -425,6 +427,19 @@ class AgentService:
                 detail="作业当前不处于待审批状态",
                 error_code="agent_not_awaiting_approval",
             )
+        # 每个待批调用各自记下决定，恢复时按 tool_call_id 精确匹配；
+        # 顶层保留首个调用的旧字段，兼容旧前端/客户端的单调用形状。
+        try:
+            pending = json.loads(job.pending_approval) if job.pending_approval else None
+        except (TypeError, ValueError):
+            pending = None
+        items = _pending_items(pending)
+        payload = None
+        if items:
+            decided = [{**item, "decision": decision} for item in items]
+            payload = {**pending, "tool_calls": decided}
+            for key in ("tool_call_id", "tool", "arguments", "decision"):
+                payload[key] = decided[0].get(key)
         claimed = await self._cas_status(
             db,
             job_id,
@@ -432,6 +447,7 @@ class AgentService:
             to_status=STATUS_QUEUED,
             approval_decision=decision,
             approval_reason=(reason or None),
+            pending_approval=_json_dumps(payload) if payload is not None else None,
         )
         if not claimed:
             raise ConflictException(
@@ -546,6 +562,17 @@ class AgentService:
             # 写工具将永远无法被批准执行（详见 ToolContext.allow_write）。
             # 触发器作业同属"无人可批"：自主作业一律只读，结论由终态回帖。
             allow_write = (job.origin or "user") != "trigger" and provider_override is None
+            cfg = get_config().agent
+            # 免审批写工具白名单：管理员配置，触发器作业一律只读不享受此豁免
+            auto_approve = (
+                frozenset(
+                    name.strip()
+                    for name in cfg.auto_approve_tools.split(",")
+                    if name.strip()
+                )
+                if (job.origin or "user") != "trigger"
+                else frozenset()
+            )
             ctx = ToolContext(
                 db=db,
                 repository_id=job.repository_id,
@@ -553,10 +580,10 @@ class AgentService:
                 repo_path=repo_path,
                 job_id=job_id,
                 allow_write=allow_write,
+                auto_approve_tools=auto_approve,
             )
 
             # 会话记忆：注入本会话此前的确定性摘要（仅首轮；恢复执行时由 runtime 忽略）
-            cfg = get_config().agent
             session_summary = None
             if cfg.max_summary_chars > 0:
                 session_summary = (
@@ -566,10 +593,11 @@ class AgentService:
                         )
                     )
                 ).scalar_one_or_none()
-            # 作业级 token 预算：扣除本作业已消耗（跨审批恢复累计），仅本轮余量生效
+            # 档位上限（服务端配置始终是天花板）；预算扣除本作业已消耗，仅本轮余量生效
+            max_steps, tier_budget = _job_limits(job, cfg)
             remaining_budget = None
-            if cfg.job_token_budget > 0:
-                remaining_budget = max(0, cfg.job_token_budget - (job.tokens_used or 0))
+            if tier_budget and tier_budget > 0:
+                remaining_budget = max(0, tier_budget - (job.tokens_used or 0))
 
             seq = {"value": job.step_count or 0}
             # 局部量持有：on_step 闭包不触碰可能被 commit 过期的 ORM 实例
@@ -654,7 +682,9 @@ class AgentService:
                 # provider 构造也纳入失败路径：DB 密钥解密失败等异常
                 # 必须落 error 步骤 + 置 failed，而非逃逸导致作业僵死到超时回收
                 provider = provider_override or get_provider()
-                outcome = await AgentRuntime(provider=provider).run(
+                outcome = await AgentRuntime(
+                    provider=provider, max_steps=max_steps
+                ).run(
                     ctx,
                     job.prompt,
                     on_step,
@@ -757,6 +787,14 @@ class AgentService:
                         )
                         await self._refresh_session_summary(db, job.session_id)
                     return
+                if isinstance(outcome.pending, dict):
+                    from app.services.agent.tools_write import approval_preview
+
+                    for item in outcome.pending.get("tool_calls") or []:
+                        if isinstance(item, dict):
+                            await approval_preview(
+                                ctx, item, cfg.approval_preview_max_chars
+                            )
                 claimed = await self._cas_status(
                     db, job_id, from_status=STATUS_RUNNING, to_status=STATUS_AWAITING_APPROVAL,
                     pending_approval=_json_dumps(outcome.pending),
@@ -1017,11 +1055,12 @@ class AgentService:
 _RECLAIM_REASON = {
     STATUS_RUNNING: "作业执行中断（执行进程已退出或重启），已自动回收为失败",
     STATUS_QUEUED: "作业投递后长时间未被执行（队列丢失或 worker 不可用），已自动回收为失败",
+    STATUS_AWAITING_APPROVAL: "审批超时，作业已自动取消",
 }
 
 
 async def reclaim_stale_jobs(db: AsyncSession) -> int:
-    """回收中断的僵尸作业：``running``/``queued`` 超过阈值无更新即判失败。
+    """回收中断作业：``running``/``queued`` 超时判失败，``awaiting_approval`` 超时自动取消。
 
     执行进程被回收、部署重启或 Redis 清空都会让作业永远停在 ``running``/
     ``queued``——用户无从得知，且这两类状态计入并发配额
@@ -1030,7 +1069,7 @@ async def reclaim_stale_jobs(db: AsyncSession) -> int:
     判定信号取 ``updated_at``（列级 ``onupdate``，每步 checkpoint 都会刷新）：
     合法作业两次写入之间的最长间隔远小于默认阈值。终态写入带状态条件，与执行器
     收尾、用户取消竞争时只有一方生效——迟到的 worker 随后 CAS 落空即自行退出。
-    ``awaiting_approval``（等人审批）不在回收范围。
+    ``awaiting_approval`` 单独有审批超时阈值：超时后取消并清空挂起态，释放并发名额。
 
     Args:
         db: 调用方会话（逐条 CAS 时自带提交）
@@ -1039,30 +1078,47 @@ async def reclaim_stale_jobs(db: AsyncSession) -> int:
         int: 本次回收的作业数
     """
     cfg = get_config().agent
-    if cfg.stale_job_timeout_minutes <= 0:
-        return 0
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=cfg.stale_job_timeout_minutes)
-    stale = or_(
-        AgentJob.updated_at.is_(None),
-        AgentJob.updated_at < cutoff,
-    )
-    rows = (
-        await db.execute(
-            select(AgentJob).where(
-                AgentJob.status.in_((STATUS_RUNNING, STATUS_QUEUED)), stale
-            )
+    now = datetime.now(timezone.utc)
+    rows: List[AgentJob] = []
+    if cfg.stale_job_timeout_minutes > 0:
+        cutoff = now - timedelta(minutes=cfg.stale_job_timeout_minutes)
+        stale = or_(AgentJob.updated_at.is_(None), AgentJob.updated_at < cutoff)
+        rows.extend(
+            (
+                await db.execute(
+                    select(AgentJob).where(
+                        AgentJob.status.in_((STATUS_RUNNING, STATUS_QUEUED)), stale
+                    )
+                )
+            ).scalars().all()
         )
-    ).scalars().all()
+    if cfg.approval_timeout_minutes > 0:
+        cutoff = now - timedelta(minutes=cfg.approval_timeout_minutes)
+        stale = or_(AgentJob.updated_at.is_(None), AgentJob.updated_at < cutoff)
+        rows.extend(
+            (
+                await db.execute(
+                    select(AgentJob).where(
+                        AgentJob.status == STATUS_AWAITING_APPROVAL, stale
+                    )
+                )
+            ).scalars().all()
+        )
+    if not rows:
+        return 0
 
     reclaimed = 0
     for job in rows:
         reason = _RECLAIM_REASON[job.status]
         job_id, status, step_count = job.id, job.status, (job.step_count or 0)
+        to_status = (
+            STATUS_CANCELLED if status == STATUS_AWAITING_APPROVAL else STATUS_FAILED
+        )
         if not await AgentService._cas_status(
             db,
             job_id,
             from_status=status,
-            to_status=STATUS_FAILED,
+            to_status=to_status,
             error=reason,
             mark_finished=True,
             clear_runtime_state=True,
@@ -1101,14 +1157,41 @@ def _load_runtime_state(job: AgentJob) -> Optional[List[Dict[str, Any]]]:
     return parsed if isinstance(parsed, list) else None
 
 
+def _job_limits(job: AgentJob, cfg) -> tuple:
+    """按作业档位取 ``(最大步数, token 预算)``；服务端配置始终是天花板。"""
+    if (job.budget_tier or "standard") == "quick":
+        return cfg.quick_max_steps, (cfg.quick_token_budget or None)
+    return cfg.max_steps, (cfg.job_token_budget or None)
+
+
+def _pending_items(pending: Any) -> List[Dict[str, Any]]:
+    """待批调用列表；兼容挂起时只存单个调用的旧格式。"""
+    if not isinstance(pending, dict):
+        return []
+    items = pending.get("tool_calls")
+    if isinstance(items, list):
+        return [
+            item for item in items
+            if isinstance(item, dict) and item.get("tool_call_id")
+        ]
+    return [pending] if pending.get("tool_call_id") else []
+
+
 def _load_approvals(job: AgentJob) -> Dict[str, str]:
-    """从作业取出待批工具调用的用户决定"""
+    """从作业取出待批工具调用的用户决定（批量按调用 id 精确匹配）"""
     if not job.pending_approval or not job.approval_decision:
         return {}
     try:
         pending = json.loads(job.pending_approval)
     except (TypeError, ValueError):
         return {}
+    result: Dict[str, str] = {}
+    for item in _pending_items(pending):
+        decision = item.get("decision")
+        if decision in (APPROVAL_APPROVED, APPROVAL_REJECTED):
+            result[str(item["tool_call_id"])] = decision
+    if result:
+        return result
     call_id = pending.get("tool_call_id") if isinstance(pending, dict) else None
     if not call_id:
         return {}

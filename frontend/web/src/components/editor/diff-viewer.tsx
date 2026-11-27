@@ -21,6 +21,8 @@ interface DiffViewerProps {
   onLineClick?: (file: DiffFile, lineNumber: number) => void;
   /** 已有行内评论的行号（新版本行号），用于在行尾标出讨论标记。 */
   commentedLines?: Record<string, number[]>;
+  /** 是否允许收起文件头；单文件视图里设 false，避免多出一层折叠。 */
+  collapsible?: boolean;
 }
 
 interface DiffFileBlockProps {
@@ -28,6 +30,7 @@ interface DiffFileBlockProps {
   defaultOpen?: boolean;
   onLineClick?: (file: DiffFile, lineNumber: number) => void;
   commentedLines?: number[];
+  collapsible?: boolean;
 }
 
 /** 单个文件的 diff 区块。 */
@@ -36,6 +39,7 @@ function DiffFileBlock({
   defaultOpen = true,
   onLineClick,
   commentedLines = [],
+  collapsible = true,
 }: DiffFileBlockProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
@@ -44,26 +48,28 @@ function DiffFileBlock({
 
   return (
     <section className="border-edge-1 bg-ink-900 mb-3 overflow-hidden rounded-md border">
-      <header className="border-edge-1 bg-ink-850 flex items-center gap-2 border-b px-3 py-2">
-        <button
-          type="button"
-          onClick={() => setOpen((prev) => !prev)}
-          className="text-muted hover:text-bone-2 flex items-center gap-1.5"
-          aria-expanded={open}
-        >
-          {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-          <span className="font-mono text-sm">{path}</span>
-        </button>
-        {isRenamed(file) && (
-          <span className="text-faint font-mono text-xs">← {file.old_path}</span>
-        )}
-        <span className="text-faint ml-auto flex items-center gap-2 font-mono text-xs">
-          <span className="text-sage">+{file.additions}</span>
-          <span className="text-rose">−{file.deletions}</span>
-        </span>
-      </header>
+      {collapsible ? (
+        <header className="border-edge-1 bg-ink-850 flex items-center gap-2 border-b px-3 py-2">
+          <button
+            type="button"
+            onClick={() => setOpen((prev) => !prev)}
+            className="text-muted hover:text-bone-2 flex items-center gap-1.5"
+            aria-expanded={open}
+          >
+            {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            <span className="font-mono text-sm">{path}</span>
+          </button>
+          {isRenamed(file) && (
+            <span className="text-faint font-mono text-xs">← {file.old_path}</span>
+          )}
+          <span className="text-faint ml-auto flex items-center gap-2 font-mono text-xs">
+            <span className="text-sage">+{file.additions}</span>
+            <span className="text-rose">−{file.deletions}</span>
+          </span>
+        </header>
+      ) : null}
 
-      {open && (
+      {(collapsible ? open : true) && (
         <div className="font-mono text-sm leading-relaxed">
           {(file.hunks ?? []).map((hunk, hunkIndex) => (
             <DiffHunkBlock
@@ -148,7 +154,13 @@ function DiffHunkBlock({ hunk, file, commented, onLineClick }: DiffHunkBlockProp
  * 对应原型 `pull.html` 的文件分组 + hunk + 行内讨论结构。
  * 面板浮在画布上，这里只负责内容，不做布局。
  */
-export function DiffViewer({ payload, className, onLineClick, commentedLines }: DiffViewerProps) {
+export function DiffViewer({
+  payload,
+  className,
+  onLineClick,
+  commentedLines,
+  collapsible = true,
+}: DiffViewerProps) {
   const { t } = useTranslation();
   if (!payload.files.length) {
     return <p className="text-faint py-6 text-center text-base">{t("code.noDiff")}</p>;
@@ -162,6 +174,7 @@ export function DiffViewer({ payload, className, onLineClick, commentedLines }: 
           file={file}
           onLineClick={onLineClick}
           commentedLines={commentedLines?.[file.new_path] ?? []}
+          collapsible={collapsible}
         />
       ))}
     </div>

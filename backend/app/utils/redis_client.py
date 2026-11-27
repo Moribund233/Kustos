@@ -183,7 +183,7 @@ def mark_unhealthy(client=None, reason: str = "") -> None:
 
     注意：故意**不** ``aclose`` 旧连接——假死连接的 close 同样可能挂起。
     """
-    global _last_attempt
+    global _last_attempt, _redis_client
     _stats["runtime_failures"] += 1
     if client is not None and client is not _redis_client:
         return

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 from typing import Any, Dict, Optional, Tuple
 
 from app.services.agent.tool_registry import SCOPE_WRITE, ToolContext, ToolSpec, register_tool
@@ -198,6 +199,57 @@ async def _commit_file(ctx: ToolContext, args: Dict[str, Any]) -> Dict[str, Any]
         committer_name=(user.username if user and user.username else bot.username),
         committer_email=(user.email if user and user.email else bot.email),
     )
+
+
+# --------------------------- 审批预览 ---------------------------
+
+
+async def approval_preview(
+    ctx: ToolContext, item: Dict[str, Any], max_chars: int
+) -> None:
+    """给待批写调用补一段有界预览，原地写入 ``item["preview"]``。
+
+    预览只读，不产生写副作用；读取失败时降级为空 diff，审批照常进行。
+    """
+    tool = item.get("tool")
+    args = item.get("arguments") or {}
+    if tool == "commit_file":
+        path = str(args.get("path") or "").strip()
+        if not path:
+            return
+        ref = str(args.get("branch") or "HEAD")
+        old = ""
+        try:
+            from app.services.repository.repository_browser_service import get_blob_content
+
+            data = await get_blob_content(ctx.repo_path, ref=ref, path=path)
+            old = data.get("content") or ""
+        except Exception:  # noqa: BLE001 — 预览失败不影响审批本身
+            pass
+        new = str(args.get("content") or "")
+        diff = "\n".join(
+            difflib.unified_diff(
+                old.splitlines(), new.splitlines(),
+                fromfile=f"a/{path}", tofile=f"b/{path}", lineterm="",
+            )
+        )
+        truncated = len(diff) > max_chars
+        item["preview"] = {
+            "kind": "diff",
+            "title": f"{path} · {ref}",
+            "text": diff[:max_chars],
+            "truncated": truncated,
+        }
+    elif tool == "create_pull_request":
+        item["preview"] = {
+            "kind": "info",
+            "title": str(args.get("title") or "").strip() or "新建 Pull Request",
+            "text": (
+                f"{str(args.get('source_branch') or '?')} "
+                f"→ {str(args.get('target_branch') or '?')}"
+            ),
+            "truncated": False,
+        }
 
 
 # --------------------------- 注册 ---------------------------

@@ -100,6 +100,37 @@ async def test_reclaims_stale_running_and_queued(async_db, async_test_user, asyn
 
 
 @pytest.mark.asyncio
+async def test_reclaims_approval_timeout(async_db, async_test_user, async_test_repo, monkeypatch):
+    """长期无人审批的作业自动取消并释放并发名额；新鲜卡片不受影响"""
+    monkeypatch.setattr(
+        get_config().agent, "approval_timeout_minutes", 10, raising=False
+    )
+    old = await _add_job(
+        async_db, async_test_user, async_test_repo,
+        status="awaiting_approval", runtime_state='[{"role": "system"}]',
+    )
+    fresh = await _add_job(
+        async_db, async_test_user, async_test_repo,
+        status="awaiting_approval", age_minutes=1,
+    )
+
+    assert await reclaim_stale_jobs(async_db) == 1
+    await async_db.refresh(old)
+    assert old.status == "cancelled"
+    assert "审批超时" in (old.error or "")
+    assert old.runtime_state is None
+    await async_db.refresh(fresh)
+    assert fresh.status == "awaiting_approval"
+
+    monkeypatch.setattr(
+        get_config().agent, "approval_timeout_minutes", 0, raising=False
+    )
+    assert await reclaim_stale_jobs(async_db) == 0
+    await async_db.refresh(old)
+    assert old.status == "cancelled"
+
+
+@pytest.mark.asyncio
 async def test_reclaim_disabled_when_threshold_zero(
     async_db, async_test_user, async_test_repo, monkeypatch
 ):

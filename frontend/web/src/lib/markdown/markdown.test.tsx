@@ -1,7 +1,28 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { extractHeadings } from "./headings";
 import { Markdown } from "./markdown";
+
+describe("Markdown 标题锚点与目录", () => {
+  it("目录提取与渲染写入的 id 完全一致（含重复标题）", () => {
+    const content = ["## 功能 概览", "正文", "### 功能 概览"].join("\n");
+    const headings = extractHeadings(content);
+    expect(headings.map((h) => h.id)).toEqual(["md-功能-概览", "md-功能-概览-2"]);
+
+    const { container } = render(<Markdown content={content} withAnchors />);
+    expect([...container.querySelectorAll("h2,h3")].map((e) => e.id)).toEqual(
+      headings.map((h) => h.id),
+    );
+  });
+
+  it("代码围栏里的 # 不是章节，未开启 withAnchors 时也不写 id", () => {
+    const content = ["```bash", "# not a heading", "```", "## 真正的章节"].join("\n");
+    expect(extractHeadings(content)).toHaveLength(1);
+    const { container } = render(<Markdown content={content} />);
+    expect([...container.querySelectorAll("h2")].map((e) => e.id)).toEqual([""]);
+  });
+});
 
 /**
  * 提及高亮的行为。

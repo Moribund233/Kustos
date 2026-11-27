@@ -198,6 +198,10 @@ ERROR_MESSAGES: dict[str, dict[str, str]] = {
         LOCALE_ZH: "邮箱已被使用",
         LOCALE_EN: "Email already exists",
     },
+    "email_token_invalid": {
+        LOCALE_ZH: "验证码无效或已过期",
+        LOCALE_EN: "Verification code is invalid or expired",
+    },
     "invalid_credentials": {
         LOCALE_ZH: "用户名或密码错误",
         LOCALE_EN: "Invalid username or password",
@@ -299,6 +303,10 @@ ERROR_MESSAGES: dict[str, dict[str, str]] = {
     "agent_job_not_found": {
         LOCALE_ZH: "Agent 作业不存在",
         LOCALE_EN: "Agent job not found",
+    },
+    "trigger_not_found": {
+        LOCALE_ZH: "触发器不存在",
+        LOCALE_EN: "Trigger not found",
     },
     "agent_session_not_found": {
         LOCALE_ZH: "Agent 会话不存在",

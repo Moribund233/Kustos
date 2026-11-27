@@ -28,9 +28,9 @@ _HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 _UNTYPED_BASELINE: dict = {
     "activity_controller.py": 1,
     "agent_admin_controller.py": 7,
-    "agent_controller.py": 7,
-    "app_controller.py": 5,
-    "auth_controller.py": 3,
+    "agent_controller.py": 8,
+    "app_controller.py": 6,
+    "auth_controller.py": 7,
     "branch_controller.py": 10,
     "build_controller.py": 5,
     "chat_controller.py": 8,

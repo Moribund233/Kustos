@@ -350,24 +350,45 @@ class AgentRuntime:
                     # 写工具仅在"当前作业允许写"时才进入审批门禁；BYO-key 作业
                     # 不暴露写工具，若模型仍发出写调用则直接放行到 _execute 被拒，
                     # 避免展示"永远无法被批准"的确认卡片。
-                    gated = spec is not None and spec.requires_approval and allow_write
+                    gated = (
+                        spec is not None
+                        and spec.requires_approval
+                        and allow_write
+                        and spec.name not in ctx.auto_approve_tools
+                    )
                     decision = decisions.pop(call.get("id"), None) if gated else None
                     if gated and decision is None:
-                        await _notify(
-                            on_step, STEP_APPROVAL_REQUIRED, call.get("name"), None,
-                            {
-                                "tool_call_id": call.get("id"),
-                                "tool": call.get("name"),
-                                "arguments": call.get("arguments") or {},
-                            },
-                        )
+                        # 同一轮模型的多个写调用一次呈现、一次裁决：逐个挂起会让每个调用
+                        # 都跨一次「落库→重新入队→恢复」，审批体验与成本都随调用数线性增长。
+                        batch: List[Dict[str, Any]] = []
+                        seen = set()
+                        for candidate in pending:
+                            cid = candidate.get("id")
+                            if cid in answered or cid in seen or cid in decisions:
+                                continue
+                            candidate_spec = get_tool(candidate.get("name") or "")
+                            if (
+                                candidate_spec is None
+                                or not candidate_spec.requires_approval
+                                or not allow_write
+                                or candidate_spec.name in ctx.auto_approve_tools
+                            ):
+                                continue
+                            seen.add(cid)
+                            item = {
+                                "tool_call_id": cid,
+                                "tool": candidate.get("name"),
+                                "arguments": candidate.get("arguments") or {},
+                            }
+                            batch.append(item)
+                            await _notify(
+                                on_step, STEP_APPROVAL_REQUIRED,
+                                candidate.get("name"), None, item,
+                            )
+                        first = batch[0]
                         return RunOutcome(
                             RunStatus.AWAITING_APPROVAL,
-                            pending={
-                                "tool_call_id": call.get("id"),
-                                "tool": call.get("name"),
-                                "arguments": call.get("arguments") or {},
-                            },
+                            pending={**first, "tool_calls": batch},
                             messages=messages,
                             tokens_used=tokens_used,
                             prompt_tokens=prompt_total,
@@ -487,7 +508,12 @@ class AgentRuntime:
         spec = get_tool(name)
         if spec is None:
             return {"error": f"未知工具: {name}"}
-        if spec.is_write and not allow_write:
+        if (
+            spec.is_write
+            and not allow_write
+            and spec.name not in ctx.auto_approve_tools
+        ):
+            # 带内存密钥的作业无法在审批后恢复，非白名单写调用直接回灌错误而不是挂起
             return {"error": f"当前作业不允许写操作，拒绝执行 {name}"}
         if spec.is_write and not await self._can_write(ctx):
             return {"error": f"当前用户无仓库写权限，拒绝执行 {name}"}

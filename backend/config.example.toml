@@ -299,6 +299,16 @@ list_items_max = 50
 max_summary_chars = 2000
 # 单作业 token 预算：达上限即优雅降级（0=不限）
 job_token_budget = 0
+# 作业档位：快速档用更小的步数/预算上限，服务端 max_steps 仍是天花板
+quick_max_steps = 3
+quick_token_budget = 20000
+# 免审批写工具白名单（逗号分隔）；白名单内仍校验仓库写权限并落审计
+# 留空 = 所有写工具需人工确认；带请求级 api_key 的作业只能执行白名单内的写工具
+auto_approve_tools = ""
+# 审批卡中 commit_file diff 预览的字符上限
+approval_preview_max_chars = 4000
+# 审批超时（分钟）：超时自动取消并释放并发名额；0=永不超时（不推荐）
+approval_timeout_minutes = 1440
 # Agent 触发器（事件驱动/定时巡航）；触发作业为自主只读，结论回帖频道
 triggers_enabled = false
 # 定时触发器扫描的 cron 分钟位（每小时第 N 分钟；改后需重启 worker）

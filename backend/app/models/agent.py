@@ -59,6 +59,10 @@ class AgentJob(TimestampMixin):
     #: 作业来源：``user``（面板/API/聊天）| ``trigger``（事件驱动，自主**只读**）。
     #: trigger 作业不暴露写工具——无人值守时写审批无人可批，会永久挂起。
     origin = mapped_column(String(16), nullable=False, default="user", server_default="user")
+    #: 作业档位：``standard``（默认）| ``quick``（更小的步数/token 上限）
+    budget_tier = mapped_column(
+        String(16), nullable=False, default="standard", server_default="standard"
+    )
     prompt = mapped_column(Text, nullable=False)
     result = mapped_column(Text, nullable=True)
     error = mapped_column(Text, nullable=True)

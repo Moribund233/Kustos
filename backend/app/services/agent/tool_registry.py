@@ -29,6 +29,9 @@ class ToolContext:
     # 密钥只在创建请求的进程内存中，一旦因审批而暂停，worker 无从取得密钥，
     # 写工具将永远无法被批准执行（见 runtime 的审批门禁）。
     allow_write: bool = True
+    # 管理员配置的免审批写工具白名单：其中的写调用不等人确认（仍须仓库写权限、照常审计）。
+    # 带请求级 api_key 的作业也依赖它——这类作业一旦挂起就再也无法取回密钥执行。
+    auto_approve_tools: frozenset = frozenset()
 
 
 ToolHandler = Callable[[ToolContext, Dict[str, Any]], Awaitable[Any]]

@@ -17,6 +17,11 @@ import { REPO_SEGMENTS } from "@/lib/repo-route";
 const CodePage = lazy(() =>
   import("@/features/code/pages/code-page").then((m) => ({ default: m.CodePage })),
 );
+const RepoOverviewPage = lazy(() =>
+  import("@/features/code/pages/repo-overview-page").then((m) => ({
+    default: m.RepoOverviewPage,
+  })),
+);
 const IssuesPage = lazy(() =>
   import("@/features/issue/pages/issues-page").then((m) => ({ default: m.IssuesPage })),
 );
@@ -163,7 +168,11 @@ export const router = createBrowserRouter([
         children: [
           {
             index: true,
-            element: <Navigate to="code" replace />,
+            element: <Navigate to="overview" replace />,
+          },
+          {
+            path: "overview",
+            element: page(<RepoOverviewPage />),
           },
           {
             path: "code",

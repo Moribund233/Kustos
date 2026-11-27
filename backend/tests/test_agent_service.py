@@ -30,6 +30,41 @@ class _Scripted:
         return self._replies.pop(0)
 
 
+def test_job_limits_respect_budget_tier():
+    """快速档用专属上限；缺省/旧作业沿用标准档，服务端配置始终是天花板"""
+    from app.core.config import get_config
+    from app.services.agent.agent_service import _job_limits
+
+    cfg = get_config().agent
+    job = AgentJob()
+    job.budget_tier = "quick"
+    assert _job_limits(job, cfg) == (
+        cfg.quick_max_steps, cfg.quick_token_budget or None
+    )
+    job.budget_tier = None
+    assert _job_limits(job, cfg) == (cfg.max_steps, cfg.job_token_budget or None)
+
+
+def test_load_approvals_reads_batch_decisions():
+    """批量审批：每个待批调用各自带决定，旧的单调用格式仍可读"""
+    from app.services.agent.agent_service import _load_approvals
+
+    job = AgentJob()
+    job.pending_approval = json.dumps({
+        "tool_call_id": "a1", "tool": "create_issue", "arguments": {},
+        "tool_calls": [
+            {"tool_call_id": "a1", "tool": "create_issue", "arguments": {}, "decision": APPROVAL_APPROVED},
+            {"tool_call_id": "a2", "tool": "apply_label", "arguments": {}, "decision": APPROVAL_REJECTED},
+        ],
+    })
+    job.approval_decision = APPROVAL_APPROVED
+    assert _load_approvals(job) == {"a1": APPROVAL_APPROVED, "a2": APPROVAL_REJECTED}
+
+    job.pending_approval = json.dumps({"tool_call_id": "a1", "tool": "create_issue", "arguments": {}})
+    job.approval_decision = APPROVAL_REJECTED
+    assert _load_approvals(job) == {"a1": APPROVAL_REJECTED}
+
+
 @pytest.mark.asyncio
 async def test_create_job_persists_and_enqueues(
     async_db, async_test_user, async_test_repo, monkeypatch, agent_enabled

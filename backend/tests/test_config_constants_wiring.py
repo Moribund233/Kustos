@@ -103,7 +103,7 @@ class TestSearchKillSwitch:
     async def test_agent_search_tools_disabled(self, monkeypatch):
         """三个搜索类 agent 工具在 kill switch 关闭时同口径禁用"""
         from app.core.config import get_config
-        from app.services.agent.tools_server import _find_definition, _find_usages, _search_code
+        from app.services.agent.tools.code import _find_definition, _find_usages, _search_code
 
         monkeypatch.setattr(get_config().search, "enabled", False, raising=False)
 
@@ -232,7 +232,7 @@ class TestToolResultBudget:
     @pytest.mark.asyncio
     async def test_read_file_clamps_and_flags(self, monkeypatch):
         from app.core.config import get_config
-        from app.services.agent import tools_server as ts
+        from app.services.agent.tools import code as ts
         from app.services.agent.tool_registry import ToolContext
 
         monkeypatch.setattr(
@@ -257,7 +257,7 @@ class TestToolResultBudget:
     @pytest.mark.asyncio
     async def test_list_tree_clamps_and_flags(self, monkeypatch):
         from app.core.config import get_config
-        from app.services.agent import tools_server as ts
+        from app.services.agent.tools import code as ts
         from app.services.agent.tool_registry import ToolContext
 
         monkeypatch.setattr(

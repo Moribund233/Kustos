@@ -1083,8 +1083,8 @@ function AdminConsole() {
                   ))}
                 </nav>
 
-                <section className="border-edge-1 bg-ink-850/40 rounded-[10px] border shadow-[inset_0_1px_0_rgba(240,231,216,0.04)]">
-                  <div className="border-edge-1 flex items-center gap-3 border-b px-4 py-3">
+                <section className="border-edge-1 bg-ink-850/40 flex max-h-[560px] flex-col rounded-[10px] border shadow-[inset_0_1px_0_rgba(240,231,216,0.04)]">
+                  <div className="border-edge-1 flex shrink-0 items-center gap-3 border-b px-4 py-3">
                     <h3 className="text-bone font-mono text-sm font-semibold">{section.name}</h3>
                     <span className="text-faint text-2xs">
                       {t("admin.keysWritable", {
@@ -1096,7 +1096,7 @@ function AdminConsole() {
                   </div>
 
                   {/* 优先级说明：env 钉死的键永远不可在此编辑 */}
-                  <div className="border-edge-1 flex flex-wrap items-center gap-[7px] border-b px-4 py-2.5 text-2xs text-muted-2">
+                  <div className="border-edge-1 flex shrink-0 flex-wrap items-center gap-[7px] border-b px-4 py-2.5 text-2xs text-muted-2">
                     <Tag tone="info">{t("admin.sourceEnv")}</Tag>
                     <span className="text-faint">›</span>
                     <Tag tone="warn">{t("admin.sourceDb")}</Tag>
@@ -1105,7 +1105,7 @@ function AdminConsole() {
                     <span className="text-faint ml-auto">{t("admin.effectiveHint")}</span>
                   </div>
 
-                  <div className="overflow-x-auto">
+                  <div className="min-h-0 flex-1 overflow-auto">
                     <table className="w-full min-w-[560px] border-collapse">
                       <thead>
                         <tr className="border-edge-2 border-b">
@@ -1161,7 +1161,7 @@ function AdminConsole() {
                     </table>
                   </div>
 
-                  <div className="border-edge-2 bg-ink-850/80 flex flex-wrap items-center gap-2.5 border-t px-4 py-2.5">
+                  <div className="border-edge-2 bg-ink-850/80 flex shrink-0 flex-wrap items-center gap-2.5 border-t px-4 py-2.5">
                     <span className="inline-flex items-center gap-1.5 text-xs text-muted-2">
                       <Lamp tone={pendingCount ? "warn" : "good"} />
                       {pendingCount

@@ -47,6 +47,15 @@ class CreateJobRequest(BaseModel):
         None, description="OpenAI 兼容 base_url（可选覆盖；须在服务端白名单内）"
     )
     model: Optional[str] = Field(None, description="模型名（可选覆盖）")
+    budget_tier: str = Field(default="standard", description="作业档位：standard / quick")
+
+    @field_validator("budget_tier")
+    @classmethod
+    def _check_tier(cls, v: str) -> str:
+        """档位只允许服务端定义的枚举，避免把任意字符串带进模型上下文。"""
+        if v not in ("standard", "quick"):
+            raise ValueError("budget_tier 仅支持 standard / quick")
+        return v
 
     @field_validator("prompt")
     @classmethod
@@ -94,6 +103,7 @@ def _job_dict(job) -> dict:
         "error": job.error,
         "provider": job.provider,
         "model": job.model,
+        "budget_tier": job.budget_tier or "standard",
         "step_count": job.step_count,
         "tokens_used": job.tokens_used,
         # usage 拆分（成本审计；旧作业行为 0）
@@ -136,6 +146,7 @@ async def create_agent_job(
         api_key=body.api_key,
         base_url=body.base_url,
         model=body.model,
+        budget_tier=body.budget_tier,
     )
     return _job_dict(job)
 

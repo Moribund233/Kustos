@@ -830,6 +830,26 @@ class AgentSettings(SectionSettings):
             "「已有结论 + 建议人工确认」（0=不限）"
         ),
     )
+    quick_max_steps: int = Field(
+        default=3, ge=1, le=50,
+        description="作业「快速」档的最大工具循环步数（不得超过 max_steps 天花板）",
+    )
+    quick_token_budget: int = Field(
+        default=20000, ge=0,
+        description="作业「快速」档的 token 预算（0=不限；标准档仍用 job_token_budget）",
+    )
+    auto_approve_tools: str = Field(
+        default="",
+        description=(
+            "免审批写工具白名单（逗号分隔的工具名，如 'apply_label,set_priority'）。"
+            "仅管理员可配；白名单内的写调用跳过人工审批，但仍需仓库写权限并照常审计。"
+            "留空 = 所有写工具仍需审批；带请求级 api_key 的作业只能执行白名单内的写工具"
+        ),
+    )
+    approval_preview_max_chars: int = Field(
+        default=4000, ge=256,
+        description="审批卡中 commit_file diff 预览的字符上限（超出置 truncated）",
+    )
     triggers_enabled: bool = Field(
         default=False,
         description=(
@@ -865,6 +885,13 @@ class AgentSettings(SectionSettings):
         description=(
             "僵尸作业回收阈值（分钟）：running/queued 作业超过该时长没有任何更新"
             "即判定执行中断并回收为失败（终态写入为 CAS，不会覆盖既有结果）；0=关闭回收"
+        ),
+    )
+    approval_timeout_minutes: int = Field(
+        default=1440, ge=0,
+        description=(
+            "审批超时（分钟）：awaiting_approval 超过该时长仍无人决定即自动取消，"
+            "释放其占用的并发名额；0=永不超时（挂起会长期占名额，不推荐）"
         ),
     )
 

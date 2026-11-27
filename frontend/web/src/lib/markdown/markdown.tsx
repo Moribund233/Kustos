@@ -5,6 +5,7 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 
 import { cn } from "@/lib/utils";
+import { extractHeadings } from "./headings";
 import { rehypeMention } from "./rehype-mention";
 import { markdownSchema } from "./schema";
 
@@ -19,6 +20,8 @@ interface MarkdownProps {
   openLinksInNewTab?: boolean;
   /** 是否把 @kustos-agent 渲染成胶囊。仅聊天消息需要。 */
   mentions?: boolean;
+  /** 是否为 h1~h3 写入锚点 id（README 目录跳转用；默认关闭不影响既有正文）。 */
+  withAnchors?: boolean;
 }
 
 /**
@@ -32,8 +35,33 @@ export function Markdown({
   className,
   openLinksInNewTab = false,
   mentions = false,
+  withAnchors = false,
 }: MarkdownProps) {
   if (!content) return null;
+
+  // 用源码行号查 id：不依赖渲染次数，StrictMode 双渲染也不会产生重复后缀
+  const idsByLine = withAnchors
+    ? new Map(extractHeadings(content).map((h) => [h.line, h.id]))
+    : new Map<number, string>();
+  const heading = (Tag: "h1" | "h2" | "h3") =>
+    function Heading({
+      node,
+      children,
+      ...props
+    }: ComponentProps<"h1"> & {
+      node?: { position?: { start?: { line?: number } } };
+    }) {
+      const line = node?.position?.start?.line;
+      return (
+        <Tag
+          {...props}
+          id={line === undefined ? undefined : idsByLine.get(line)}
+          className={cn("scroll-mt-3", props.className)}
+        >
+          {children}
+        </Tag>
+      );
+    };
 
   // 顺序有意义：sanitize 在最前（结果是后续插件的输入），mentions 居中
   // （它生成的 span class 不在 sanitize 白名单里，放在之前会被剥掉），
@@ -50,6 +78,9 @@ export function Markdown({
         remarkPlugins={[remarkGfm]}
         rehypePlugins={rehypePlugins}
         components={{
+          h1: heading("h1"),
+          h2: heading("h2"),
+          h3: heading("h3"),
           a({ children, href, ...props }) {
             return (
               <a
