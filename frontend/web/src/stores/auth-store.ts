@@ -40,6 +40,8 @@ interface AuthState {
   /** 登录中标志，供表单禁用按钮。 */
   pending: boolean;
   login: (username: string, password: string) => Promise<void>;
+  /** OAuth 回调换令牌并建会话，收尾路径与密码登录一致。 */
+  oauthLogin: (provider: string, code: string, state: string) => Promise<void>;
   /** 自助注册（POST /api/v1/users）；成功后需再调 login 取得会话。 */
   register: (input: RegisterInput) => Promise<void>;
   /** 申请重置密码邮件（POST /api/v1/auth/forgot-password）。 */
@@ -91,6 +93,18 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     } finally {
       set({ pending: false });
     }
+  },
+
+  oauthLogin: async (provider, code, state) => {
+    const res = await api.GET("/api/v1/auth/{provider}/callback", {
+      params: { path: { provider }, query: { code, state } },
+    });
+    if (!res.data) throw toApiError(res.error, res.response.status, "oauth login failed");
+    // 回调返回扁平用户字段 + token/refresh_token（不是 access_token）
+    const payload = res.data as unknown as { token: string; refresh_token: string };
+    setAccessToken(payload.token);
+    setRefreshToken(payload.refresh_token);
+    set({ user: await fetchMe(), status: "authed" });
   },
 
   register: async (input) => {

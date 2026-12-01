@@ -36,6 +36,11 @@ const NewPullRequestPage = lazy(() =>
 const ReleasesPage = lazy(() =>
   import("@/features/release/pages/releases-page").then((m) => ({ default: m.ReleasesPage })),
 );
+const ReleaseDetailPage = lazy(() =>
+  import("@/features/release/pages/release-detail-page").then((m) => ({
+    default: m.ReleaseDetailPage,
+  })),
+);
 const RepositorySettingsPage = lazy(() =>
   import("@/features/settings/pages/repository-settings-page").then((m) => ({
     default: m.RepositorySettingsPage,
@@ -61,6 +66,11 @@ const AdminPage = lazy(() =>
 );
 const LoginPage = lazy(() =>
   import("@/features/auth/pages/login-page").then((m) => ({ default: m.LoginPage })),
+);
+const OAuthCallbackPage = lazy(() =>
+  import("@/features/auth/pages/oauth-callback-page").then((m) => ({
+    default: m.OAuthCallbackPage,
+  })),
 );
 const ForgotPasswordPage = lazy(() =>
   import("@/features/auth/pages/email-flows-page").then((m) => ({
@@ -127,6 +137,14 @@ export const router = createBrowserRouter([
     element: (
       <Suspense fallback={<PageFallback />}>
         <VerifyEmailPage />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/auth/:provider/callback",
+    element: (
+      <Suspense fallback={<PageFallback />}>
+        <OAuthCallbackPage />
       </Suspense>
     ),
   },
@@ -206,6 +224,10 @@ export const router = createBrowserRouter([
           {
             path: "releases",
             element: page(<ReleasesPage />),
+          },
+          {
+            path: "releases/:releaseNumber",
+            element: page(<ReleaseDetailPage />),
           },
           {
             path: "settings",

@@ -20,7 +20,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { MarkdownComposer } from "@/components/editor/markdown-composer";
@@ -85,6 +85,7 @@ import { useRepoStore } from "@/stores/repo-store";
  * 审批只出现在真的发生写操作时（写工具 ``requires_approval``）：后端把作业
  * 停在 ``awaiting_approval``，详情里挂出待批调用，前端在此处渲染确认卡。
  * 选中会话由 ?job=<job_id> 驱动（代码页「问 Agent」跳转沿用该参数）。
+ * 工作台「问 Kustos」经路由 state 带 prompt 预填草稿。
  */
 
 /* ------------------------------------------------------------------ */
@@ -370,9 +371,11 @@ export function AgentPage() {
   const repo = useRepoStore((state) => state.current);
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedJobId = searchParams.get("job");
+  const location = useLocation();
   const queryClient = useQueryClient();
 
-  const [draft, setDraft] = useState("");
+  const prefilled = (location.state as { prompt?: string } | null)?.prompt ?? "";
+  const [draft, setDraft] = useState(prefilled);
   const [budgetTier, setBudgetTier] = useState<"standard" | "quick">("standard");
   /** 正在起草一条全新对话（不续接任何会话）。 */
   const [fresh, setFresh] = useState(false);

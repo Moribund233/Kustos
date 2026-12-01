@@ -32,8 +32,8 @@ import { useRepoStore } from "@/stores/repo-store";
 /**
  * Release 页。
  *
- * 列表与创建直接对接 release_controller（分页壳与 Issue 列表同构）。
- * 附件上传与单条详情暂未展开——那部分需要文件选择与上传进度，单独一轮做。
+ * 列表、创建与附件的上传/下载直接对接 release_controller（分页壳与 Issue 列表同构）。
+ * 单条详情、编辑、删除与附件管理见 release-detail-page。
  */
 
 /** 后端 release（release_service.build_release_response）。 */
@@ -304,11 +304,16 @@ export function ReleasesPage() {
             {releases.map((release) => (
               <li key={release.id} className="border-edge-1 border-b px-4 py-3.5 last:border-b-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-amber-2 inline-flex items-center gap-1.5 font-mono text-sm">
-                    <Tag className="size-[13px]" aria-hidden="true" />
-                    {release.tag_name}
-                  </span>
-                  <span className="text-bone-2 text-base font-medium">{release.name}</span>
+                  <Link
+                    to={String(release.release_number)}
+                    className="hover:text-amber-2 inline-flex items-center gap-2"
+                  >
+                    <span className="text-amber-2 inline-flex items-center gap-1.5 font-mono text-sm">
+                      <Tag className="size-[13px]" aria-hidden="true" />
+                      {release.tag_name}
+                    </span>
+                    <span className="text-bone-2 text-base font-medium">{release.name}</span>
+                  </Link>
                   {release.is_draft ? (
                     <span className="border-edge-2 text-muted-2 inline-flex h-[17px] items-center rounded-full border px-1.5 text-2xs">
                       {t("release.draft")}

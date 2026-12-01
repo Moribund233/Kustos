@@ -708,8 +708,8 @@ export function OverviewPage() {
           className="border-edge-2 bg-ink-850/50 mt-3.5 flex items-center gap-2.5 rounded-[10px] border px-3 py-2.5 shadow-[inset_0_1px_0_rgba(240,231,216,0.045)] transition-colors focus-within:border-amber/45 focus-within:shadow-[0_0_0_3px_rgba(242,174,91,0.06)]"
           onSubmit={(event) => {
             event.preventDefault();
-            // shortcut: 后续可把这里的 prompt 经路由 state 预填进 Agent 新建表单
-            navigate("/agent");
+            const prompt = String(new FormData(event.currentTarget).get("prompt") ?? "").trim();
+            navigate("/agent", { state: prompt ? { prompt } : undefined });
           }}
         >
           <span
@@ -720,6 +720,7 @@ export function OverviewPage() {
           </span>
           <input
             type="text"
+            name="prompt"
             autoComplete="off"
             aria-label={t("overview.askKustos")}
             placeholder={t("overview.askPlaceholder")}

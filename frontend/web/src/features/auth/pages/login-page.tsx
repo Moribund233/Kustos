@@ -13,7 +13,10 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { toApiError } from "@kustos/api";
+
 import { BrandMark, GithubMark, GitlabMark } from "@/components/brand/brand-mark";
+import { api } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -402,7 +405,19 @@ export function LoginPage() {
                   <button
                     key={name}
                     type="button"
-                    onClick={() => toast.info(t("login.oauthInfo", { provider: name }))}
+                    onClick={() => void (async () => {
+                      try {
+                        const res = await api.GET("/api/v1/auth/{provider}/login", {
+                          params: { path: { provider: name.toLowerCase() } },
+                        });
+                        if (!res.data) throw toApiError(res.error, res.response.status, "oauth start failed");
+                        const url = (res.data as { authorization_url?: string }).authorization_url;
+                        if (!url) throw new Error("missing authorization_url");
+                        window.location.assign(url);
+                      } catch {
+                        toast.error(t("login.oauthFailed", { provider: name }));
+                      }
+                    })()}
                     className="border-edge-2 bg-ink-750/55 hover:border-edge-3 hover:bg-ink-750 text-muted hover:text-bone inline-flex h-[34px] w-full items-center justify-center gap-2 rounded-md border text-sm font-medium transition-colors"
                   >
                     <Icon size={15} />

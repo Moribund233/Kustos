@@ -42,6 +42,16 @@ interface LinkedAccount {
   created_at: string | null;
 }
 
+/** GET /api/v1/auth/sessions 的列表项（auth_controller.DeviceInfo）。 */
+interface LoginSession {
+  id: string;
+  device_name: string;
+  device_id: string;
+  platform: string | null;
+  last_ip: string | null;
+  last_seen_at: string | null;
+}
+
 const PREF_LABELS: { key: keyof NotificationPreference; labelKey: string }[] = [
   { key: "email_on_mention", labelKey: "account.prefEmailMention" },
   { key: "email_on_pr_review", labelKey: "account.prefEmailReview" },
@@ -92,6 +102,9 @@ export function AccountPage() {
         </div>
         <div className="mb-4 break-inside-avoid">
           <SshKeySection />
+        </div>
+        <div className="mb-4 break-inside-avoid">
+          <SessionsSection />
         </div>
         <div className="mb-4 break-inside-avoid">
           <NotificationSection />
@@ -422,6 +435,81 @@ function SshKeySection() {
           {addMutation.isPending ? t("common.loading") : t("account.addKey")}
         </Button>
       </div>
+    </Section>
+  );
+}
+
+/** 登录设备：吊销后该设备的 refresh 家族立即失效，其它设备不受影响。 */
+function SessionsSection() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+
+  const sessionsQuery = useApiQuery<LoginSession[]>({
+    queryKey: ["login-sessions"],
+    queryFn: async () => {
+      const res = await api.GET("/api/v1/auth/sessions");
+      if (res.error) throw new Error(t("account.readFailed"));
+      return (res.data as unknown as { sessions?: LoginSession[] })?.sessions ?? [];
+    },
+  });
+
+  const revokeMutation = useApiMutation<void, string>(
+    async (id) => {
+      const res = await api.DELETE("/api/v1/auth/sessions/{device_pk}", {
+        params: { path: { device_pk: id } },
+      });
+      if (res.error) throw new Error(t("account.revokeSessionFailed"));
+    },
+    {
+      onSuccess: async () => {
+        toast.success(t("account.sessionRevoked"));
+        await queryClient.invalidateQueries({ queryKey: ["login-sessions"] });
+      },
+      onError: (error) => toast.error(error.message),
+    },
+  );
+
+  const sessions = sessionsQuery.data ?? [];
+
+  return (
+    <Section title={t("account.sessions")} hint={t("account.sessionsHint")}>
+      {!sessionsQuery.data ? (
+        sessionsQuery.isLoading ? (
+          <SkeletonText lines={2} />
+        ) : (
+          <p className="text-muted-2 text-xs">{t("account.readFailed")}</p>
+        )
+      ) : sessions.length === 0 ? (
+        <p className="text-muted-2 text-xs">{t("account.noSessions")}</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {sessions.map((session) => (
+            <li
+              key={session.id}
+              className="border-edge-1 flex items-center justify-between gap-3 rounded-md border px-3 py-2"
+            >
+              <div className="min-w-0">
+                <p className="text-bone truncate text-xs">
+                  {session.device_name || session.device_id.slice(0, 8)}
+                </p>
+                <p className="text-faint mt-0.5 font-mono text-2xs">
+                  {session.platform ?? "—"} · {session.last_ip ?? "—"} ·{" "}
+                  {session.last_seen_at ? formatRelative(session.last_seen_at) : "—"}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={revokeMutation.isPending}
+                onClick={() => revokeMutation.mutate(session.id)}
+              >
+                <Trash2 className="size-[13px]" aria-hidden="true" />
+                {t("account.revokeSession")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </Section>
   );
 }

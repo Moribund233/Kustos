@@ -14,12 +14,14 @@ import {
   GitFork,
   History,
   Link2,
+  MoveRight,
   Pencil,
   Search,
   SearchCode,
   Send,
   Star,
   Tag,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -34,6 +36,7 @@ import { CollabEditor } from "@/components/editor/collab-editor";
 import { DiffViewer, type DiffPayload } from "@/components/editor/diff-viewer";
 import { Lamp, Chip, RailBlock, Stage, type DockTab } from "@/components/kit/kit";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
@@ -240,6 +243,8 @@ export function CodePage({ path, content, diff }: CodePageProps) {
   const [codeSearchOpen, setCodeSearchOpen] = useState(false);
   const [branchOpen, setBranchOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveTo, setMoveTo] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [blameOpen, setBlameOpen] = useState(false);
   const [forkOpen, setForkOpen] = useState(false);
@@ -571,6 +576,42 @@ export function CodePage({ path, content, diff }: CodePageProps) {
     setSearchParams({ path: nextPath });
   };
 
+  const refreshFile = () => {
+    void blobQuery.refetch();
+    void treeQuery.refetch();
+    void lastCommitQuery.refetch();
+  };
+
+  const deleteFile = async () => {
+    if (!selectedPath || !window.confirm(t("code.deleteFileConfirm", { path: selectedPath }))) return;
+    const res = await api.DELETE("/api/v1/repositories/{repo_id}/contents/{file_path}", {
+      params: { path: { repo_id: repoId, file_path: selectedPath }, query: { branch } },
+    });
+    if (res.error) {
+      toast.error((res.error as { detail?: string }).detail ?? t("code.deleteFileFailed"));
+      return;
+    }
+    toast.success(t("code.fileDeleted"));
+    setSearchParams({});
+    refreshFile();
+  };
+
+  const moveFile = async () => {
+    if (!selectedPath || !moveTo.trim()) return;
+    const res = await api.POST("/api/v1/repositories/{repo_id}/contents/move", {
+      params: { path: { repo_id: repoId } },
+      body: { from_path: selectedPath, to_path: moveTo.trim(), branch } as never,
+    });
+    if (res.error) {
+      toast.error((res.error as { detail?: string }).detail ?? t("code.moveFailed"));
+      return;
+    }
+    toast.success(t("code.fileMoved"));
+    setMoveOpen(false);
+    selectFile(moveTo.trim());
+    refreshFile();
+  };
+
   const filterTerm = filter.trim().toLowerCase();
 
   return (
@@ -802,6 +843,27 @@ export function CodePage({ path, content, diff }: CodePageProps) {
               >
                 <Pencil className="size-3" aria-hidden="true" />
                 {t("code.edit")}
+              </button>
+              <button
+                type="button"
+                className={QUIET_BTN}
+                onClick={() => {
+                  setMoveTo(selectedPath);
+                  setMoveOpen(true);
+                }}
+                disabled={!selectedPath || Boolean(collab)}
+              >
+                <MoveRight className="size-3" aria-hidden="true" />
+                {t("code.move")}
+              </button>
+              <button
+                type="button"
+                className={QUIET_BTN}
+                onClick={() => void deleteFile()}
+                disabled={!selectedPath || Boolean(collab)}
+              >
+                <Trash2 className="size-3" aria-hidden="true" />
+                {t("code.deleteFile")}
               </button>
               <button
                 type="button"
@@ -1079,6 +1141,28 @@ export function CodePage({ path, content, diff }: CodePageProps) {
 
     {selectedPath ? (
       <>
+        <Dialog open={moveOpen} onOpenChange={setMoveOpen}>
+          <DialogContent className="max-w-[560px]">
+            <DialogHeader>
+              <DialogTitle>{t("code.moveTitle")}</DialogTitle>
+              <DialogDescription>{t("code.moveHint")}</DialogDescription>
+            </DialogHeader>
+            <Input
+              value={moveTo}
+              onChange={(event) => setMoveTo(event.target.value)}
+              aria-label={t("code.moveTarget")}
+              className="font-mono text-xs"
+            />
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setMoveOpen(false)}>
+                {t("common.cancel")}
+              </Button>
+              <Button onClick={() => void moveFile()} disabled={!moveTo.trim() || moveTo === selectedPath}>
+                {t("code.move")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <FileEditDialog
           repoId={repoId}
           branch={branch}

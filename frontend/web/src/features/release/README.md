@@ -4,4 +4,5 @@
 
 - 路由：`/releases`（仓库级；从代码页的仓库标签栏进入）
 - 后端接口：`release_controller`（`GET/POST /repositories/{repo_id}/releases`）
-- 边界：创建时后端同时打 Git 标签；附件上传与单条详情页尚未展开，需要文件选择与上传进度。
+- 路由：`/releases/:releaseNumber`（单条详情，含编辑、删除与附件管理）
+- 边界：创建时后端同时打 Git 标签；删除 Release 会同时删除对应 Git 标签。

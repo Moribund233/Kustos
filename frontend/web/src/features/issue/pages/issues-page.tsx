@@ -39,6 +39,7 @@ import {
 import { IssueLabel } from "@/features/issue/components/issue-label";
 import type { Issue, Person } from "@/features/issue/types";
 import { IssueDetail } from "@/features/issue/pages/issue-detail";
+import { api } from "@/lib/api/client";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import { useRepoStore } from "@/stores/repo-store";
 import { isHashNumber, shortHash } from "@/lib/hash";
@@ -98,6 +99,9 @@ function PersonAvatar({ person, size = "sm" }: { person: Person | null; size?: "
  * 字段面板浮在画布右缘。数据来自仓库 Issue 接口，选中项由 ?issue=<编号>
  * 驱动，刷新后保留。
  */
+/** Radix Select 的空值哨兵；批量标签操作前判回空。 */
+const BATCH_NONE = "__none__";
+
 export function IssuesPage() {
   const { t } = useTranslation();
   const repo = useRepoStore((state) => state.current);
@@ -114,6 +118,9 @@ export function IssuesPage() {
   /** 输入框原文；防抖后再进查询，避免每敲一个字打一次接口。 */
   const [keyword, setKeyword] = useState("");
   const [search, setSearch] = useState("");
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchSelected, setBatchSelected] = useState<Set<string>>(new Set());
+  const [batchLabelId, setBatchLabelId] = useState(BATCH_NONE);
 
   const repoId = repo?.id ?? "";
   // 选中项由 ?issue=<编号> 驱动；无效或缺失时列表自愈回落到首条
@@ -174,6 +181,41 @@ export function IssuesPage() {
     enabled: !!repoId,
     queryFn: () => fetchIssueTotal(repoId, { status: "closed" }),
   });
+
+  const batchMutation = useApiMutation<void, "close" | "reopen" | "add" | "remove">(
+    async (action) => {
+      const issue_numbers = [...batchSelected];
+      const base = { path: { repo_id: repoId } };
+      let res;
+      if (action === "close" || action === "reopen") {
+        res = await api.POST(
+          action === "close"
+            ? "/api/v1/repositories/{repo_id}/issues/batch/close"
+            : "/api/v1/repositories/{repo_id}/issues/batch/reopen",
+          { params: base, body: { issue_numbers } as never },
+        );
+      } else if (action === "add") {
+        res = await api.POST("/api/v1/repositories/{repo_id}/issues/batch/labels", {
+          params: base,
+          body: { issue_numbers, label_ids: [batchLabelId] } as never,
+        });
+      } else {
+        res = await api.DELETE("/api/v1/repositories/{repo_id}/issues/batch/labels", {
+          params: base,
+          body: { issue_numbers, label_ids: [batchLabelId] } as never,
+        });
+      }
+      if (res.error) throw new Error(t("issue.batchFailed"));
+    },
+    {
+      onSuccess: async () => {
+        toast.success(t("issue.batchDone"));
+        setBatchSelected(new Set());
+        await queryClient.invalidateQueries({ queryKey: ["issues", repoId] });
+      },
+      onError: (error) => toast.error(error.message),
+    },
+  );
 
   const items = useMemo(() => listQuery.data?.items ?? [], [listQuery.data]);
   const total = listQuery.data?.total ?? 0;
@@ -338,6 +380,20 @@ export function IssuesPage() {
               ))}
             </div>
 
+            <button
+              type="button"
+              onClick={() => {
+                setBatchMode((value) => !value);
+                setBatchSelected(new Set());
+              }}
+              className={cn(
+                "border-edge-2 h-[27px] rounded-md border px-2 text-xs transition-colors",
+                batchMode ? "border-amber/50 text-amber-2" : "text-muted hover:text-bone-2",
+              )}
+            >
+              {t("issue.batch")}
+            </button>
+
             {/* 关键词检索走 POST /issues/filter（GET 列表没有 q 参数） */}
             <div className="flex items-center gap-1.5">
               <div className="border-edge-2 bg-ink-900/70 focus-within:border-amber/40 flex h-[31px] min-w-0 flex-1 items-center gap-1.5 rounded-md border px-2 transition-colors">
@@ -376,6 +432,59 @@ export function IssuesPage() {
             </div>
           </div>
 
+          {batchMode ? (
+            <div className="border-edge-2 flex flex-wrap items-center gap-1.5 border-b px-3 py-2">
+              <span className="text-muted-2 text-2xs">
+                {t("issue.batchSelected", { count: batchSelected.size })}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!batchSelected.size || batchMutation.isPending}
+                onClick={() => batchMutation.mutate("close")}
+              >
+                {t("issue.batchClose")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!batchSelected.size || batchMutation.isPending}
+                onClick={() => batchMutation.mutate("reopen")}
+              >
+                {t("issue.batchReopen")}
+              </Button>
+              <Select value={batchLabelId} onValueChange={setBatchLabelId}>
+                <SelectTrigger size="sm" aria-label={t("issue.batchSelectLabel")} className="h-7 w-[120px] text-xs">
+                  <SelectValue placeholder={t("issue.batchSelectLabel")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={BATCH_NONE}>{t("issue.batchSelectLabel")}</SelectItem>
+                  {(labelsQuery.data ?? []).map((label) => (
+                    <SelectItem key={label.id} value={label.id}>
+                      {label.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!batchSelected.size || batchLabelId === BATCH_NONE || batchMutation.isPending}
+                onClick={() => batchMutation.mutate("add")}
+              >
+                {t("issue.batchAddLabel")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!batchSelected.size || batchLabelId === BATCH_NONE || batchMutation.isPending}
+                onClick={() => batchMutation.mutate("remove")}
+              >
+                {t("issue.batchRemoveLabel")}
+              </Button>
+            </div>
+          ) : null}
+
           {/* 列表：按优先级分带 */}
           <div className="min-h-0 flex-1 overflow-y-auto">
             {listQuery.isError ? (
@@ -403,7 +512,17 @@ export function IssuesPage() {
                         key={issue.id}
                         issue={issue}
                         active={issue.id === active?.id}
+                        selected={batchSelected.has(issue.id)}
                         onClick={() => {
+                          if (batchMode) {
+                            setBatchSelected((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(issue.id)) next.delete(issue.id);
+                              else next.add(issue.id);
+                              return next;
+                            });
+                            return;
+                          }
                           setSearchParams({ issue: issue.id }, { replace: true });
                           setListOpen(false);
                         }}
@@ -551,7 +670,17 @@ function IssueListSkeleton() {
 }
 
 /** 列表行：状态灯 + 标题 + 元信息 + 标签 + 指派人头像。 */
-function IssueRow({ issue, active, onClick }: { issue: Issue; active: boolean; onClick: () => void }) {
+function IssueRow({
+  issue,
+  active,
+  selected,
+  onClick,
+}: {
+  issue: Issue;
+  active: boolean;
+  selected: boolean;
+  onClick: () => void;
+}) {
   const { t } = useTranslation();
   const closed = issue.status === "closed";
   return (
@@ -560,9 +689,11 @@ function IssueRow({ issue, active, onClick }: { issue: Issue; active: boolean; o
       onClick={onClick}
       className={cn(
         "border-edge-1 grid w-full grid-cols-[17px_minmax(0,1fr)_auto] gap-2.5 border-b px-3 py-3 text-left transition-colors",
-        active
-          ? "bg-[linear-gradient(90deg,rgba(242,174,91,0.1),rgba(242,174,91,0.02))] shadow-[inset_2px_0_0_rgba(242,174,91,1)]"
-          : "hover:bg-ink-750/45",
+        selected
+          ? "bg-amber/10 shadow-[inset_2px_0_0_rgba(242,174,91,0.8)]"
+          : active
+            ? "bg-[linear-gradient(90deg,rgba(242,174,91,0.1),rgba(242,174,91,0.02))] shadow-[inset_2px_0_0_rgba(242,174,91,1)]"
+            : "hover:bg-ink-750/45",
       )}
     >
       <span
