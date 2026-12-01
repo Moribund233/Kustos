@@ -4,9 +4,8 @@ WebSocket认证模块
 提供WebSocket连接的认证功能，支持：
 - Token验证（**首选** ``Sec-WebSocket-Protocol`` 握手头）
 - 用户身份绑定
-- 权限检查
 """
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 from fastapi import WebSocket, HTTPException, status
 from sqlalchemy import select
 import uuid
@@ -160,28 +159,4 @@ async def authenticate_websocket(
         if required:
             raise
         return None
-
-
-def check_permission(user_info: Dict[str, Any], permission: str) -> bool:
-    """
-    检查用户权限
-    
-    Args:
-        user_info: 用户信息字典
-        permission: 权限标识
-        
-    Returns:
-        bool: 有权限返回True
-    """
-    if not user_info:
-        return False
-    
-    # 管理员拥有所有权限
-    if user_info.get("is_admin", False):
-        return True
-    
-    # TODO: 根据你的权限系统扩展
-    # 示例权限检查
-    permissions = user_info.get("permissions", [])
-    return permission in permissions
 
