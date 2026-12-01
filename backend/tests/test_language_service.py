@@ -11,6 +11,7 @@ import tempfile
 import pygit2
 import pytest
 
+from app.services.repository import language_service
 from app.services.repository.language_service import detect_repo_languages
 
 
@@ -86,3 +87,39 @@ async def test_detect_repo_languages_unknown_branch_falls_back_to_head():
         repo_path = _build_repo(tmpdir, {"src/main.py": "print(1)"})
         result = await detect_repo_languages(repo_path, "no-such-branch")
         assert result.get("python") == 1
+
+
+@pytest.mark.asyncio
+async def test_detect_repo_languages_caches_by_path_and_branch(monkeypatch):
+    """相同 (path, branch) 命中缓存，磁盘遍历只跑一次；不同分支分别统计。"""
+    calls = []
+
+    def _fake_sync(path, branch):
+        calls.append((path, branch))
+        return {"python": 1}
+
+    monkeypatch.setattr(language_service, "_count_languages_sync", _fake_sync)
+    language_service._language_cache.clear()
+
+    first = await detect_repo_languages("/repo.git", "main")
+    second = await detect_repo_languages("/repo.git", "main")
+    other_branch = await detect_repo_languages("/repo.git", "dev")
+    other_path = await detect_repo_languages("/other.git", "main")
+
+    assert first == second == other_branch == other_path == {"python": 1}
+    assert calls == [("/repo.git", "main"), ("/repo.git", "dev"), ("/other.git", "main")]
+
+
+@pytest.mark.asyncio
+async def test_detect_repo_languages_cache_returns_copy(monkeypatch):
+    """缓存返回副本，调用方修改不会污染后续命中结果。"""
+    monkeypatch.setattr(
+        language_service, "_count_languages_sync", lambda path, branch: {"python": 1}
+    )
+    language_service._language_cache.clear()
+
+    first = await detect_repo_languages("/repo.git", "main")
+    first["python"] = 999
+    second = await detect_repo_languages("/repo.git", "main")
+
+    assert second == {"python": 1}
