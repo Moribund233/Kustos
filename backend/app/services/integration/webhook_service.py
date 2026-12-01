@@ -633,6 +633,28 @@ async def _deliver_webhook(
         db.add(delivery)
         await db.commit()
 
+    # 投递前重新校验目标 URL：create/update 时的校验只覆盖注册时刻，
+    # 域名可能在之后被重解析到内网地址（DNS rebinding）。每次投递前重新解析，
+    # 解析失败或落到保留地址则放弃本次投递，不发起任何 HTTP 请求。
+    try:
+        validate_outbound_url(webhook.url)
+    except Exception as e:
+        duration_ms = int((time.time() - start_time) * 1000)
+        delivery.response_status = 0
+        delivery.duration_ms = duration_ms
+        delivery.is_success = False
+        delivery.error_message = f"出站 URL 校验失败，已放弃投递: {e}"[:1000]
+
+        webhook.last_triggered_at = datetime.utcnow()
+        webhook.last_response_status = 0
+        webhook.last_response_body = delivery.error_message
+
+        if db:
+            await db.commit()
+            await db.refresh(delivery)
+
+        return delivery
+
     # 指数退避重试
     max_retries = _max_retries()
     last_exception: Optional[Exception] = None

@@ -373,6 +373,33 @@ async def test_webhook_delivery_records_final_failure(async_db: AsyncSession, te
     assert route.call_count == 3
 
 
+@pytest.mark.asyncio
+async def test_webhook_delivery_revalidates_url_before_send(
+    async_db: AsyncSession, test_webhook, respx_mock, monkeypatch
+):
+    """投递前重新校验 URL：域名被重解析到内网地址时放弃投递（DNS rebinding 防护）。"""
+    from httpx import Response as HTTPResponse
+    from app.core.exception import ValidationException as VE
+
+    route = respx_mock.post("https://example.com/webhook").mock(
+        return_value=HTTPResponse(200)
+    )
+
+    def _reject(url):
+        raise VE(detail="禁止访问内网或保留地址", error_code="webhook_invalid_url")
+
+    monkeypatch.setattr(webhook_service, "validate_outbound_url", _reject)
+
+    delivery = await webhook_service._deliver_webhook(
+        webhook=test_webhook, event="push", payload={"ref": "main"}, db=async_db,
+    )
+
+    assert delivery.is_success is False
+    assert "内网" in (delivery.error_message or "") or "保留" in (delivery.error_message or "")
+    # 校验失败即放弃，不再发起任何 HTTP 请求，也不重试
+    assert route.call_count == 0
+
+
 # =============================================================================
 # 投递任务治理（强引用 / 信号量 / drain）
 # =============================================================================

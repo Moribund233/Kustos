@@ -1394,6 +1394,34 @@ class TestRoomAttachment:
         assert dl.status_code == 200
         assert dl.content == b"attachment body"
 
+    def test_download_not_member_403(self, test_client, db, test_user, admin_user):
+        """非房间成员不得下载附件（下载与上传共用成员校验）。"""
+        from app.services.auth.token_service import create_access_token
+        import io
+        member_headers = {"Authorization": "Bearer " + create_access_token({
+            "sub": str(test_user.id), "username": test_user.username,
+            "is_admin": test_user.is_admin})}
+        repo = create_test_repo(db, name="attach-dl-deny", owner_id=test_user.id,
+                                path=f"{test_user.username}/attach-dl-deny")
+        r = test_client.get(f"/api/v1/repositories/{repo.id}/room", headers=member_headers)
+        assert r.status_code == 200
+        room_id = r.json()["id"]
+
+        up = test_client.post(
+            f"/api/v1/rooms/{room_id}/attachments",
+            headers=member_headers,
+            files={"file": ("secret.txt", io.BytesIO(b"private body"),
+                            "text/plain")})
+        assert up.status_code == 200
+        stored = up.json()["url"].rsplit("/", 1)[1]
+
+        outsider_headers = {"Authorization": "Bearer " + create_access_token({
+            "sub": str(admin_user.id), "username": admin_user.username,
+            "is_admin": True})}
+        dl = test_client.get(f"/api/v1/attachments/{room_id}/{stored}",
+                             headers=outsider_headers)
+        assert dl.status_code == 403
+
     def test_upload_not_member_403(self, test_client, db, test_user, admin_user):
         from app.services.auth.token_service import create_access_token
         import io

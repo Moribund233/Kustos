@@ -8,10 +8,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exception import ValidationException
+from app.core.exception import AuthenticationException, ValidationException
 from app.main import create_app
 from app.models import EmailToken, User
-from app.services.auth import email_token_service, user_service
+from app.models.user_device import UserDevice
+from app.services.auth import email_token_service, token_service, user_service
 from app.utils.password_utils import verify_password
 
 client = TestClient(create_app())
@@ -144,6 +145,45 @@ async def test_reset_password_updates_hash_and_consumes_token(async_db: AsyncSes
 
     with pytest.raises(ValidationException):
         await email_token_service.consume_token(async_db, token, "reset")
+
+
+@pytest.mark.asyncio
+async def test_reset_password_revokes_all_login_sessions(async_db: AsyncSession):
+    """重置密码后，用户在改密前签发的所有 access/refresh 令牌立即失效。"""
+    user = await _make_user(async_db)
+    # 模拟两次登录：各签发一对令牌并登记设备（family_id 随 token 传递）
+    pair_a = token_service.create_token_pair(
+        user, extra_claims={"device_id": "dev-a", "device_name": "dev-a", "platform": "desktop"}
+    )
+    family_a = token_service.verify_token(pair_a["refresh_token"], "refresh").family_id
+    async_db.add(UserDevice(
+        user_id=user.id, device_id="dev-a", device_name="dev-a",
+        platform="desktop", family_id=family_a,
+    ))
+    pair_b = token_service.create_token_pair(
+        user, extra_claims={"device_id": "dev-b", "device_name": "dev-b", "platform": "desktop"}
+    )
+    family_b = token_service.verify_token(pair_b["refresh_token"], "refresh").family_id
+    async_db.add(UserDevice(
+        user_id=user.id, device_id="dev-b", device_name="dev-b",
+        platform="desktop", family_id=family_b,
+    ))
+    await async_db.flush()
+
+    token = await email_token_service.issue_token(async_db, user, "reset")
+    await email_token_service.reset_password(async_db, token, "brand-new-pass")
+    await async_db.commit()
+
+    # 改密前签发的 access/refresh 全部被撤销
+    for pair in (pair_a, pair_b):
+        assert await token_service.verify_token_active(pair["access_token"], "access") is None
+        with pytest.raises(AuthenticationException):
+            await token_service.refresh_access_token(pair["refresh_token"], async_db)
+
+    devices = (
+        await async_db.execute(select(UserDevice).filter(UserDevice.user_id == user.id))
+    ).scalars().all()
+    assert all(d.revoked_at is not None for d in devices)
 
 
 @pytest.mark.asyncio

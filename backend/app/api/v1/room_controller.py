@@ -339,8 +339,19 @@ async def upload_room_attachment(
 async def download_room_attachment(
     room_id: uuid.UUID,
     stored_name: str,
+    db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
 ):
-    """下载聊天附件（需认证，文件名含随机 token 防遍历/猜测）"""
+    """下载聊天附件（需房间成员，文件名含随机 token 防遍历/猜测）"""
+    room = await RoomService.get_room(db, room_id)
+    if not room:
+        raise NotFoundException(detail="Room not found", error_code="room_not_found")
+
+    # 与上传共用成员校验：仅房间成员可下载，避免持有文件名即可越权读取。
+    members = await RoomService.get_members(db, room_id)
+    member_ids = {str(m["user_id"]) if isinstance(m, dict) else str(m.user_id) for m in members}
+    if str(current_user.id) not in member_ids:
+        raise AuthorizationException(detail="You are not a member of this room", error_code="room_not_member")
+
     file_path, content_type = await get_attachment_file(room_id, stored_name)
     return FileResponse(path=str(file_path), media_type=content_type, filename=stored_name.split("_", 1)[1])

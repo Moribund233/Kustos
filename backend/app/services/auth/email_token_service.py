@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_config_value
 from app.core.exception import ValidationException
 from app.models import EmailToken, User
+from app.models.user_device import UserDevice
+from app.services.auth.token_service import revoke_family
 from app.services.auth.user_service import get_password_hash
 from app.utils.email_utils import send_notification_email
 
@@ -162,6 +164,17 @@ async def reset_password(db: AsyncSession, token: str, new_password: str) -> dic
         )
     user = await consume_token(db, token, PURPOSE_RESET)
     user.password = get_password_hash(new_password)
+
+    # 改密即视为凭据已泄露：撤销该用户所有登录设备的 refresh 家族，
+    # 让此前签发的 access/refresh 立即失效（不只是当前请求会话）。
+    devices = (
+        await db.execute(select(UserDevice).filter(UserDevice.user_id == user.id))
+    ).scalars().all()
+    for device in devices:
+        if device.revoked_at is None:
+            await revoke_family(db, device.family_id, revoked_by=user.id)
+            device.revoked_at = datetime.now(timezone.utc)
+
     await db.flush()
     return {"message": "Password reset successfully"}
 
