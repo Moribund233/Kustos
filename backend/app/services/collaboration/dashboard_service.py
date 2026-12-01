@@ -6,7 +6,7 @@
 import uuid
 from datetime import datetime, timedelta
 from sqlalchemy import select, func
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.repository import Repository
@@ -39,36 +39,40 @@ async def get_user_dashboard(db: AsyncSession, user_id: uuid.UUID, limit: int = 
     # 可访问仓库总数
     repo_count = len(accessible_ids)
 
-    # 跨仓库未关闭 PR 数
+    # 跨仓库未关闭 PR / Issue 数：两条条件计数合并为一次数据库往返
     open_pr_count = 0
+    open_issue_count = 0
     if accessible_ids:
-        open_pr_count = (await db.execute(
+        open_pr_count_subquery = (
             select(func.count())
             .select_from(PullRequest)
             .filter(
                 PullRequest.repository_id.in_(accessible_ids),
                 PullRequest.status == "open"
             )
-        )).scalar() or 0
-
-    # 跨仓库未关闭 Issue 数
-    open_issue_count = 0
-    if accessible_ids:
-        open_issue_count = (await db.execute(
+            .scalar_subquery()
+        )
+        open_issue_count_subquery = (
             select(func.count())
             .select_from(Issue)
             .filter(
                 Issue.repository_id.in_(accessible_ids),
                 Issue.status == "open"
             )
-        )).scalar() or 0
+            .scalar_subquery()
+        )
+        counts = (await db.execute(
+            select(open_pr_count_subquery, open_issue_count_subquery)
+        )).one()
+        open_pr_count = counts[0] or 0
+        open_issue_count = counts[1] or 0
 
     # 最近活动流（用户可访问仓库内的所有活动）
     recent_activities = []
     if accessible_ids:
         result = await db.execute(
             select(Activity)
-            .options(selectinload(Activity.actor))
+            .options(joinedload(Activity.actor))
             .filter(Activity.repository_id.in_(accessible_ids))
             .order_by(Activity.created_at.desc())
             .limit(limit)
@@ -109,16 +113,15 @@ async def get_user_dashboard(db: AsyncSession, user_id: uuid.UUID, limit: int = 
     if accessible_ids:
         result = await db.execute(
             select(PullRequest)
-        .options(
-            selectinload(PullRequest.author),
-            selectinload(PullRequest.merger),
-            selectinload(PullRequest.repository),
-            selectinload(PullRequest.pr_labels)
-        )
-        .filter(
-            PullRequest.repository_id.in_(accessible_ids),
-            PullRequest.author_id == user_id
-        )
+            .options(
+                joinedload(PullRequest.author),
+                joinedload(PullRequest.merger),
+                selectinload(PullRequest.pr_labels),
+            )
+            .filter(
+                PullRequest.repository_id.in_(accessible_ids),
+                PullRequest.author_id == user_id,
+            )
             .order_by(PullRequest.created_at.desc())
             .limit(limit)
         )
@@ -130,10 +133,9 @@ async def get_user_dashboard(db: AsyncSession, user_id: uuid.UUID, limit: int = 
         result = await db.execute(
             select(Issue)
             .options(
-                selectinload(Issue.author),
-                selectinload(Issue.assignee),
-                selectinload(Issue.closer),
-                selectinload(Issue.repository),
+                joinedload(Issue.author),
+                joinedload(Issue.assignee),
+                joinedload(Issue.closer),
                 selectinload(Issue.labels)
             )
             .filter(

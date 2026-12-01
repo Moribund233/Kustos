@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, ForeignKey, UniqueConstraint, Uuid as SAUuid
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, ForeignKey, Index, UniqueConstraint, Uuid as SAUuid
 from sqlalchemy.orm import relationship, backref, mapped_column
 from app.models.base import TimestampMixin
 
@@ -12,6 +12,7 @@ class PullRequest(TimestampMixin):
     __tablename__ = "pull_requests"
     __table_args__ = (
         UniqueConstraint("repository_id", "pr_number", name="uq_pull_requests_repo_number"),
+        Index("ix_pr_repo_status", "repository_id", "status"),
     )
     
     repository_id = mapped_column(SAUuid(as_uuid=True), ForeignKey("repositories.id"), nullable=False)

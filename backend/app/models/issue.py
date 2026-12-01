@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, ForeignKey, Table, UniqueConstraint, Uuid as SAUuid
+from sqlalchemy import Column, Integer, String, Text, ForeignKey, Table, Index, UniqueConstraint, Uuid as SAUuid
 from sqlalchemy.orm import relationship, mapped_column
 from app.models.base import TimestampMixin
 from app.models import Base
@@ -22,6 +22,7 @@ class Issue(TimestampMixin):
     __tablename__ = "issues"
     __table_args__ = (
         UniqueConstraint("repository_id", "issue_number", name="uq_issues_repo_number"),
+        Index("ix_issues_repo_status", "repository_id", "status"),
     )
     
     repository_id = mapped_column(SAUuid(as_uuid=True), ForeignKey("repositories.id"), nullable=False)
