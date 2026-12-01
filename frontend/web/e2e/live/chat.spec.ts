@@ -66,21 +66,23 @@ test.describe("房间实时交流", () => {
 
     // 打开表情选择器并点第一个表情；回应对所有人可见
     await guestRow.getByRole("button", { name: "添加表情回应" }).click();
-    await guestRow.getByRole("button", { name: /回应/ }).first().click();
+    // 表情数据异步加载：等具体表情按钮出现再点，否则会误点「回复这条消息」
+    await guestRow.getByRole("button", { name: "嘿嘿" }).click();
 
     const ownerRow = owner.page.locator("article").filter({ hasText: body });
-    await expect(ownerRow.getByRole("button", { name: /人$/ }).first()).toBeVisible({
+    await expect(ownerRow.getByRole("button", { name: "😀 1 人" })).toBeVisible({
       timeout: 20_000,
     });
-    await expect(ownerRow.getByRole("button", { name: "👍 1 人" })).toBeVisible();
   });
 
   test("在线成员列表包含另一位参与者", async () => {
-    // 成员面板在右缘 dock 里，默认关闭；presence 经实时通道广播后才显示在线数
+    // 成员面板在右缘 dock 里，dock 只在侧栏收起时可交互；在线数由实时通道广播
+    await owner.page.getByRole("button", { name: "切换侧栏" }).click();
     await owner.page.getByRole("button", { name: "成员", exact: true }).click();
     await expect(owner.page.getByText("2 人在线")).toBeVisible({ timeout: 20_000 });
+    // 成员面板优先显示 full_name，而不是用户名
     await expect(
-      owner.page.getByRole("listitem").filter({ hasText: state.users.b.username }),
+      owner.page.getByRole("listitem").filter({ hasText: state.users.b.full_name }),
     ).toBeVisible();
   });
 });

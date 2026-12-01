@@ -90,13 +90,26 @@ test.describe("实时协作编辑", () => {
       typeInCollabEditor(guest.page, `\n${right}\n`),
     ]);
 
+    // 两端同时从这个位置插入时，CRDT 会把一段文本拆到对方插入点的两侧：
+    // 断言整段连续出现会误报。先去掉另一段与远端光标标签，再检查内容存在。
+    const compact = (text: string, drop: string) =>
+      text
+        .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(
+          (line) =>
+            line &&
+            line !== state.users.a.username &&
+            line !== state.users.b.username &&
+            !line.includes(drop),
+        )
+        .join("");
+
     for (const session of [owner, guest]) {
-      await expect
-        .poll(() => session.page.locator(".cm-content").first().innerText(), { timeout: 20_000 })
-        .toContain(left);
-      await expect
-        .poll(() => session.page.locator(".cm-content").first().innerText(), { timeout: 20_000 })
-        .toContain(right);
+      const text = () => session.page.locator(".cm-content").first().innerText();
+      await expect.poll(async () => compact(await text(), right), { timeout: 20_000 }).toContain(left);
+      await expect.poll(async () => compact(await text(), left), { timeout: 20_000 }).toContain(right);
     }
 
     // CodeMirror 把远端光标的名字标签渲染成内联 widget，innerText 会带上它和
