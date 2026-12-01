@@ -1,0 +1,6 @@
+finding,check_type,result,evidence
+rate_limit,dynamic,NOT_VULNERABLE,"20 failed logins -> statuses=[401, 429], 429_count=14"
+cors_reflection,dynamic,NOT_VULNERABLE,"GET /health status=200 Origin=https://evil.example -> allow-origin='', allow-credentials='true'"
+password_reset_sessions,static,NOT_VULNERABLE,email_token_service.py:159 reset_password body revokes login families
+attachment_membership,static,NOT_VULNERABLE,upload:315 checks membership=True; download:339 checks membership=True
+webhook_dns_rebinding,static,NOT_VULNERABLE,webhook_service.py:664 delivery re-validates URL before send

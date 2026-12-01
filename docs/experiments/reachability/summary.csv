@@ -1,0 +1,7 @@
+metric,value
+backend_routes,284
+frontend_api_calls,170
+frontend_fetch_paths,4
+routes_with_frontend_call,174
+routes_without_frontend_call,110
+frontend_api_calls_without_route,0
