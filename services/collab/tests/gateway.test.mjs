@@ -12,6 +12,7 @@ import {
   AUTH_OK_READER,
   AUTH_OK_WRITER,
   DOC,
+  freePort,
   installAppMock,
   makeProvider,
   waitFor,
@@ -29,6 +30,15 @@ delete process.env.KUSTOS_COLLAB_REDIS_URL;
 
 const { startGateway } = await import("../server.mjs");
 
+// 本文件用例使用随机端口：避免与其它测试文件、以及自身 close→start 重启争用固定 4444
+const startRandomGateway = async (overrides = {}) =>
+  startGateway({
+    port: await freePort(),
+    healthPort: await freePort(),
+    activePort: await freePort(),
+    ...overrides,
+  });
+
 describe("collab-gateway", () => {
   let gw;
 
@@ -39,7 +49,7 @@ describe("collab-gateway", () => {
       "GET /api/v1/collab/doc": { status: 200, data: { content: "hello", branch: "main", path: "src/app.py" } },
       "POST /api/v1/collab/save": { status: 200, data: { commit_id: "abc1234", saved_by: "alice", message: "save", branch: "main", path: "src/app.py" } },
     });
-    gw = await startGateway();
+    gw = await startRandomGateway();
   });
 
   afterEach(async () => {
@@ -223,7 +233,7 @@ describe("collab-gateway", () => {
 
   it("会话 TTL: 到期后卸载, 重连重新从 app 加载播种", async () => {
     await gw.close();
-    gw = await startGateway({ sessionTtlMs: 120 });
+    gw = await startRandomGateway({ sessionTtlMs: 120 });
 
     const a = makeProvider(gw.port, DOC, "writer-token", { name: "alice" });
     await waitFor(() => a.document?.getText("content").toString() === "hello", "synced");
@@ -242,7 +252,7 @@ describe("collab-gateway", () => {
 
   it("会话 TTL=0: 禁用保留, 断开即卸载", async () => {
     await gw.close();
-    gw = await startGateway({ sessionTtlMs: 0 });
+    gw = await startRandomGateway({ sessionTtlMs: 0 });
 
     const a = makeProvider(gw.port, DOC, "writer-token", { name: "alice" });
     await waitFor(() => a.document?.getText("content").toString() === "hello", "synced");

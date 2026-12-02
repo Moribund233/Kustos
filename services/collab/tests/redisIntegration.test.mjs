@@ -46,6 +46,7 @@ describe.skipIf(!REDIS_URL)("collab-gateway + Redis", () => {
     startGateway({
       port: await freePort(),
       healthPort: await freePort(),
+      activePort: await freePort(),
       redisUrl: REDIS_URL,
       createRedisClient: () => new RedisClient(REDIS_URL),
       ...overrides,

@@ -51,6 +51,7 @@ describe("collab-gateway 收紧", () => {
     startGateway({
       port: await freePort(),
       healthPort: await freePort(),
+      activePort: await freePort(),
       ...overrides,
     });
 

@@ -35,8 +35,8 @@ describe("listActiveDocuments", () => {
     ]);
 
     expect(listActiveDocuments(byDoc)).toEqual([
-      { docKey: `${REPO}:main:a.py`, connections: 2 },
       { docKey: `${REPO}:dev:c.py`, connections: 1 },
+      { docKey: `${REPO}:main:a.py`, connections: 2 },
     ]);
   });
 
