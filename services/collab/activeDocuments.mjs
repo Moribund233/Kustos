@@ -42,6 +42,8 @@ export function listActiveDocuments(byDoc, { repositoryId } = {}) {
 
   const items = [];
   for (const [docKey, raw] of byDoc) {
+    // 约定 docKey 形如 <repo>:<branch>:<path>；缺少分隔符的不是协作文档，直接忽略
+    if (typeof docKey !== "string" || !docKey.includes(":")) continue;
     const connections = Number(raw);
     // 计数异常 (<=0 / NaN) 一律忽略: 这些文档此刻没有活跃编辑者
     if (!Number.isFinite(connections) || connections <= 0) continue;

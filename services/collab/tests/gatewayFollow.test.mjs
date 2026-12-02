@@ -63,7 +63,7 @@ describe("collab-gateway 跟随模式 (Follow me)", () => {
   let gw;
 
   const start = async (overrides = {}) =>
-    startGateway({ port: await freePort(), healthPort: await freePort(), ...overrides });
+    startGateway({ port: await freePort(), healthPort: await freePort(), activePort: await freePort(), ...overrides });
 
   const seed = async (provider) => {
     await waitFor(
