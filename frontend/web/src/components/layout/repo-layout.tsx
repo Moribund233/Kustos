@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Outlet, useLocation, useParams } from "react-router";
 
@@ -100,15 +100,23 @@ function RepoUnavailable({ slug }: { slug: string }) {
  *
  * 这些地址曾是「当前仓库由 store 决定」阶段的产物，书签与外部链接可能还
  * 停在上面：等到仓库列表加载完，按当前仓库补全 `/:owner/:repo` 前缀再跳。
- * 一个仓库都没有时回概览，那里有建仓入口。
+ * 一个仓库都没有时不回概览（那样既没有提示也突兀），而是原地渲染目标页的
+ * 空态——各仓库页自带 `!repo` 分支，此时它们本就能安全展示「暂无仓库」。
+ * 这也覆盖 HMR 状态异常、前端拿不到用户信息的场景：空态一致且可预期。
  */
-export function RepoRedirect({ segment }: { segment: RepoSegment }) {
+export function RepoRedirect({
+  segment,
+  fallback,
+}: {
+  segment: RepoSegment;
+  fallback: ReactNode;
+}) {
   const { search } = useLocation();
   const loaded = useRepoStore((state) => state.loaded);
   const current = useRepoStore((state) => state.current);
 
   if (!loaded) return <PageFallback />;
-  if (!current) return <Navigate to="/" replace />;
+  if (!current) return <>{fallback}</>;
   return <Navigate to={`${repoSegmentHref(`/${current.path}`, segment)}${search}`} replace />;
 }
 

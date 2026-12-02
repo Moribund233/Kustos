@@ -75,6 +75,16 @@
   }
 }
 
+/* 登录页密码框自带显隐按钮（.password-field 内的眼睛按钮），禁用浏览器
+   原生 reveal 控件，避免同一输入框出现两只眼睛。作用域限定在 .password-field，
+   不影响账号页等其它密码输入框的原生行为。Edge/IE 用 ::-ms-reveal / ::-ms-clear，
+   WebKit 的自动填充按钮用 ::-webkit-credentials-auto-fill-button。 */
+.password-field input::-ms-reveal,
+.password-field input::-ms-clear,
+.password-field input::-webkit-credentials-auto-fill-button {
+  display: none !important;
+}
+
 /* 焦点环。
    原先这里有一条全局 `:focus-visible` 规则，给所有元素套一层琥珀色 ring，
    目的是补上业务层裸 <button> 的键盘焦点指示。实际用下来副作用明显：

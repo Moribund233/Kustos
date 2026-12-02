@@ -319,7 +319,7 @@ export function LoginPage() {
                   <span className="text-faint text-2xs">{t("login.passwordHint")}</span>
                 )}
               </div>
-              <div className="relative">
+              <div className="password-field relative">
                 <input
                   id="password"
                   name="password"

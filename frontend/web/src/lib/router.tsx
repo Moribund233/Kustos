@@ -6,7 +6,7 @@ import { PageFallback } from "@/components/layout/page-fallback";
 import { RepoLayout, RepoRedirect, RepoUnknownSegment } from "@/components/layout/repo-layout";
 import { AnonOnly, RequireAuth } from "@/components/auth/require-auth";
 import { OverviewPage } from "@/features/overview/pages/overview-page";
-import { REPO_SEGMENTS } from "@/lib/repo-route";
+import { REPO_SEGMENTS, type RepoSegment } from "@/lib/repo-route";
 
 /**
  * 页面级懒加载。
@@ -97,6 +97,35 @@ function page(element: ReactNode) {
 }
 
 /**
+ * 旧扁平地址在无仓库时的落页面。
+ *
+ * 各仓库页都自带 `!repo` 空态，这里复用同一组件，用户停在原地址就能看到
+ * 「暂无仓库」的提示；不需要另造一个统一空态，也不会跳到概览显得突兀。
+ */
+function flatPageFor(segment: RepoSegment): ReactNode {
+  switch (segment) {
+    case "overview":
+      return <RepoOverviewPage />;
+    case "code":
+      return <CodePage />;
+    case "commits":
+      return <CommitsPage />;
+    case "issues":
+      return <IssuesPage />;
+    case "pull-requests":
+      return <PullPage />;
+    case "actions":
+      return <ActionsPage />;
+    case "releases":
+      return <ReleasesPage />;
+    case "chat":
+      return <ChatPage />;
+    case "settings":
+      return <RepositorySettingsPage />;
+  }
+}
+
+/**
  * 路由表。nginx 用 `try_files $uri $uri/ /index.html` 兜底，因此直接用 history 模式。
  *
  * 两级组织：实例级页面（概览 `/`、Agent、账号、管理台）是单段路径；仓库级
@@ -180,10 +209,11 @@ export const router = createBrowserRouter([
         path: "admin",
         element: page(<AdminPage />),
       },
-      // 旧扁平地址：等仓库列表加载后重定向到当前仓库的同名子页
+      // 旧扁平地址：等仓库列表加载后重定向到当前仓库的同名子页；
+      // 一个仓库都没有时原地渲染目标页空态，而非跳概览（无提示且突兀）。
       ...REPO_SEGMENTS.map((segment) => ({
         path: segment,
-        element: <RepoRedirect segment={segment} />,
+        element: <RepoRedirect segment={segment} fallback={page(flatPageFor(segment))} />,
       })),
       {
         path: ":owner/:repo",
