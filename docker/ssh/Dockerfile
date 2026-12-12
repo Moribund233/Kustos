@@ -36,6 +36,12 @@ RUN sed -i \
     -e 's/^#PubkeyAuthentication.*/PubkeyAuthentication yes/' \
     /etc/ssh/sshd_config
 
+# 安全修复 H：隐藏 SSH 服务端的 OpenSSH 版本补丁号
+# OpenSSH >= 9.6 支持 VersionAddendum none，握手指纹仅显示
+# "SSH-2.0-OpenSSH"，不再泄露具体 9.6_p1 等版本信息。
+# Banner 指令只能替换连接前横幅，无法去掉版本字符串，故不用它。
+RUN printf '\n%s\n' 'VersionAddendum none' >> /etc/ssh/sshd_config
+
 EXPOSE 2222
 # 启动时生成运行时配置后再拉起 sshd：
 # 1. hook.conf（应用回调端点 + 共享密钥），umask 077 限 0600 落盘；chown git：

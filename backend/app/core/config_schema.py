@@ -128,6 +128,15 @@ SECTION_META: Dict[str, ConfigSection] = {
     "collab": ConfigSection(writable=False, hot=True),
     "idempotency": ConfigSection(writable=False, hot=True),
     "git": ConfigSection(writable=False),
+    # 注册防护：运维可在配置中心调阈值，需重启生效（与 CORS 同口径）
+    "registration": ConfigSection(
+        writable=True,
+        restart_keys=frozenset({
+            "rate_limit_enabled", "rate_limit_count", "rate_limit_window_seconds",
+            "rate_limit_burst", "captcha_enabled", "captcha_field",
+            "require_email_verification",
+        }),
+    ),
     # 无模型遗留节：保持「整节拒绝」的错误文案（不落为「未知节」）
     "system": ConfigSection(writable=False),
 }

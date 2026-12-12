@@ -80,8 +80,8 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
             # 防止点击劫持
             response.headers["X-Frame-Options"] = "SAMEORIGIN" if self.allow_iframe else "DENY"
 
-            # 启用 XSS 过滤器
-            response.headers["X-XSS-Protection"] = "1; mode=block"
+            # 注意：X-XSS-Protection 已废弃且现代浏览器不再支持，
+            # 由网关统一下发的安全响应头中已移除，应用层也不再补发。
 
             # Referrer 策略
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -98,14 +98,16 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
                 "usb=()"
             )
 
-        # 强制 HTTPS (HSTS) - 始终由应用层控制
+        # HSTS：生产环境由网关按 $scheme 统一在 https 请求上下发（见
+        # docker/gateway/nginx.conf），main.py 传 enable_hsts=False 不重复下发，
+        # 避免 http 直连调试口时误发。此处保留显式开启分支，供独立使用本中间件
+        # 的场景（含单测）按参数下发，不影响生产默认行为。
         if self.enable_hsts:
             response.headers["Strict-Transport-Security"] = (
                 f"max-age={self.hsts_max_age}; includeSubDomains; preload"
             )
 
-        # 注意：Content-Security-Policy 由 Nginx 统一添加（见 docker/nginx），
-        # 应用层不重复下发——原中间件的 csp_policy 字段为死配置，已随合并删除。
+        # CSP 同样只由网关下发：前端构建产物在网关的静态根目录，应用层无从覆盖。
 
         # 移除可能泄露信息的响应头
         for header in ("server", "x-powered-by"):

@@ -17,6 +17,12 @@ API 契约版本**——实例可能升到 0.2 而 API 仍是 v1，也可能打�
 
 **声明式而非判定式**：客户端各自知道自己的版本，服务端只需如实公布契约版本
 与能力，不替客户端假设"你是哪个版本"。
+
+安全修复 G：公开面不再暴露真实应用版本号（实例指纹，配合版本漏洞库可直接
+定位未打补丁的部署）。桌面端只用 ``server_version`` 做版本**展示**，兼容性
+判定靠 ``api_min``，因此默认改为回传 API 契约版本占位，字段与类型保持不变，
+桌面端探活/展示/旧版阻断逻辑均不受影响。确需在内网公开真实版本的部署可显式
+设置环境变量 ``KUSTOS_CLIENT_COMPAT_EXPOSE_VERSION=1``（该开关不落配置表）。
 """
 
 import os
@@ -37,10 +43,19 @@ API_MIN_VERSION = "v1"
 #: 协作感知所需的网关地址与密钥环境变量（与 collab_active_service 同源）
 _COLLAB_ENDPOINTS_ENV = "KUSTOS_COLLAB_ACTIVE_ENDPOINTS"
 _COLLAB_SECRET_ENV = "KUSTOS_COLLAB_INTERNAL_SECRET"
+#: 显式公开真实应用版本的开关（默认关闭，仅内网可信部署需要时开启）。
+_EXPOSE_VERSION_ENV = "KUSTOS_CLIENT_COMPAT_EXPOSE_VERSION"
 
 
 def _server_version() -> str:
-    """服务端应用版本；配置不可用时给占位值而不是抛错（兼容性查询不该失败）。"""
+    """公开的应用版本展示值。
+
+    默认只回传 API 契约版本：桌面端据此展示"v1"，不泄露真实构建版本。
+    显式设置 ``KUSTOS_CLIENT_COMPAT_EXPOSE_VERSION=1`` 时才读取配置里的
+    真实 ``app.version``。配置不可用时给占位值而不抛错（探活不该失败）。
+    """
+    if (os.environ.get(_EXPOSE_VERSION_ENV) or "").strip().lower() not in ("1", "true", "yes", "on"):
+        return API_VERSION
     try:
         return get_config().app.version
     except Exception:  # noqa: BLE001 — 配置未就绪时不影响兼容性判断

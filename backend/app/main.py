@@ -43,13 +43,27 @@ def create_app() -> FastAPI:
     from app.core.sentry import init_sentry
     init_sentry(config)
 
-    # 创建FastAPI应用实例，使用lifespan管理生命周期
+    # 交互式 API 文档生产默认关闭（安全修复 D）：网关在生产侧同时 404 这几个路由。
+    # 它们仅为开发/联调便利；前端客户端在构建期从本地 openapi 文件生成，运行时不依赖。
+    # 用 KUSTOS_APP_OPENAPI_URL / KUSTOS_APP_DOCS_URL / KUSTOS_APP_REDOC_URL
+    # 显式指定路径即可重新开启（或设为 "/openapi.json" 等任意路径）。
+
+    def _docs_path(env_name: str, configured: Optional[str]) -> Optional[str]:
+        value = os.environ.get(env_name, configured)
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
     app = FastAPI(
         title=config.app.title,
         description=config.app.description,
         version=config.app.version,
         debug=config.app.debug,
-        lifespan=app_lifespan
+        lifespan=app_lifespan,
+        docs_url=_docs_path("KUSTOS_APP_DOCS_URL", config.app.docs_url),
+        redoc_url=_docs_path("KUSTOS_APP_REDOC_URL", config.app.redoc_url),
+        openapi_url=_docs_path("KUSTOS_APP_OPENAPI_URL", config.app.openapi_url),
     )
 
     # 添加并发限制中间件（最先添加 = 最内层，保护服务免受过多并发请求影响）
@@ -85,19 +99,19 @@ def create_app() -> FastAPI:
     from app.middleware.audit_logger import AuditLoggerMiddleware
     app.add_middleware(AuditLoggerMiddleware, enabled=config.logging.audit_log_enabled)
 
-    # 观测层（最后添加 = 最外层）：安全响应头 + 慢请求告警 +
-    # 指标/统计单一记录点（合并原 timeout / security_headers /
-    # request_stats / prometheus_metrics 四层 BaseHTTPMiddleware，6 层 → 3 层；
-    # 记录范围由 middleware.scope 统一裁决，与 /metrics 导出同口径）
+    # 观测层（最后添加 = 最外层）：慢请求告警 + 指标/统计单一记录点
+    # （合并原 timeout / security_headers / request_stats / prometheus_metrics
+    # 四层 BaseHTTPMiddleware；记录范围由 middleware.scope 统一裁决）。
+    # 安全响应头与 CSP/HSTS 统一由网关下发（含 SPA 静态 HTML），应用层关闭，
+    # 避免直连调试口与经网关访问出现两套不一致的头（安全修复 F）。
     from app.middleware.observability import ObservabilityMiddleware
-    enable_hsts = not config.app.debug
     app.add_middleware(
         ObservabilityMiddleware,
         threshold_seconds=config.app.slow_request_threshold_ms / 1000.0,
-        enable_hsts=enable_hsts,
+        enable_hsts=False,
         hsts_max_age=config.security.hsts_max_age,
         allow_iframe=False,
-        add_security_headers=True,
+        add_security_headers=False,
     )
 
     # /metrics 导出端点（读 Redis 跨 worker 聚合，见 middleware/prometheus_metrics）

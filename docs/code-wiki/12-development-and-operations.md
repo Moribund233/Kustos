@@ -64,7 +64,9 @@ uv run uvicorn app.main:app --reload --port 8000
 
 访问：
 
-- API 文档：`http://127.0.0.1:8000/docs`
+- API 文档：生产默认关闭（`/docs`、`/redoc`、`/openapi.json` 由网关返回 404）；
+  本地调试需把 `[app]` 的 `docs_url`/`redoc_url`/`openapi_url` 配成具体路径
+  （或设 `KUSTOS_APP_DOCS_URL` 等环境变量）并移除网关对应 404 location 后重启
 - 健康检查：`/health`
 - 指标：`/metrics`
 
@@ -281,7 +283,7 @@ docker compose exec app python -c "from app.utils.db_migrate import get_applied_
 
 | 项 | 地址 |
 | --- | --- |
-| API 文档 | `http://host:18090/docs` |
+| API 文档 | 生产默认关闭（网关返回 404，见 §2） |
 | 健康检查 | `/health` |
 | 指标 | `/metrics` |
 | Prometheus | `http://127.0.0.1:9090`（监控栈） |

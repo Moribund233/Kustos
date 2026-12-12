@@ -264,22 +264,50 @@ class AppSettings(SectionSettings):
         default=30_000, ge=1,
         description="慢请求告警阈值（毫秒，默认 30s；0 语义由 ge=1 排除）",
     )
+    # 交互式 API 文档生产默认关闭（安全修复 D）。留空 = 关闭；填具体路径即开启。
+    # 网关生产配置默认 404 这些路由，需同步放开网关才能从公网访问。
+    # 应用工厂同时支持 KUSTOS_APP_DOCS_URL / KUSTOS_APP_REDOC_URL /
+    # KUSTOS_APP_OPENAPI_URL 环境变量强制指定（优先级高于此处）。
+    openapi_url: Optional[str] = Field(default=None, description="OpenAPI JSON 路径，留空关闭")
+    docs_url: Optional[str] = Field(default=None, description="Swagger UI 路径，留空关闭")
+    redoc_url: Optional[str] = Field(default=None, description="ReDoc 路径，留空关闭")
 
 
 class CORSSettings(SectionSettings):
     """CORS跨域配置类 (仅用于文档说明，实际CORS由Nginx处理)"""
     _config_section: ClassVar[str] = "cors"
-    allow_origins: list = Field(default=["*"], description="允许的源列表（由Nginx处理）")
-    allow_credentials: bool = Field(default=True, description="是否允许携带凭证（由Nginx处理）")
+    # 默认值与网关白名单策略对齐：不再暗示 "*" + credentials 是可用组合。
+    allow_origins: list = Field(default=[], description="允许的源列表（由Nginx处理）")
+    allow_credentials: bool = Field(default=False, description="是否允许携带凭证（由Nginx处理）")
     allow_methods: list = Field(
-        default=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        default=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         description="允许的HTTP方法（由Nginx处理）"
     )
     allow_headers: list = Field(
-        default=["Content-Type", "Authorization", "X-Requested-With"],
+        default=["Content-Type", "Authorization"],
         description="允许的请求头（由Nginx处理）"
     )
     max_age: int = Field(default=600, description="预检请求缓存时间（秒）（由Nginx处理）")
+
+
+class RegistrationSettings(SectionSettings):
+    """自助注册防护配置（安全修复 C）。
+
+    CAPTCHA 回调地址属于部署密钥类信息，不落配置表/模板，走环境变量
+    KUSTOS_REGISTRATION_CAPTCHA_URL（见 user_controller._enforce_captcha）。
+    """
+    _config_section: ClassVar[str] = "registration"
+    model_config = SettingsConfigDict(env_prefix="KUSTOS_REGISTRATION_")
+
+    rate_limit_enabled: bool = Field(default=True, description="是否启用按 IP 注册限流")
+    rate_limit_count: int = Field(default=5, ge=1, description="每窗口每 IP 最大注册次数")
+    rate_limit_window_seconds: int = Field(default=60, ge=1, description="限流窗口秒数")
+    rate_limit_burst: int = Field(default=2, ge=1, description="超限后锁定的窗口倍数")
+    captcha_enabled: bool = Field(default=False, description="是否启用 CAPTCHA 前置校验")
+    captcha_field: str = Field(default="captcha_token", description="请求体中的验证码字段名")
+    require_email_verification: bool = Field(
+        default=False, description="是否先置账号为非活跃、验证邮箱后再激活"
+    )
 
 
 class StorageSettings(SectionSettings):
@@ -958,6 +986,7 @@ class Config(BaseSettings):
     gunicorn: GunicornSettings = Field(default_factory=GunicornSettings)
     app: AppSettings = Field(default_factory=AppSettings)
     cors: CORSSettings = Field(default_factory=CORSSettings)
+    registration: RegistrationSettings = Field(default_factory=RegistrationSettings)
     storage: StorageSettings = Field(default_factory=StorageSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     smtp: SmtpSettings = Field(default_factory=SmtpSettings)

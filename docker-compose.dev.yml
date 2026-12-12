@@ -142,6 +142,10 @@ services:
     # 使用 host.docker.internal 访问宿主机上的外部服务
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # 与生产一致：app 是唯一可访问 docker socket 代理的服务
+    networks:
+      - default
+      - docker-socket-net
     depends_on:
       postgres:
         condition: service_healthy
@@ -183,6 +187,8 @@ services:
       POST: "0"         # 禁止写操作
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-socket-net
     restart: unless-stopped
     deploy:
       resources:
@@ -202,6 +208,8 @@ services:
       - ./docker/docker-write-proxy/nginx.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro
       - ./docker/docker-write-proxy/docker_write_acl.lua:/etc/nginx/docker_write_acl.lua:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-socket-net
     restart: unless-stopped
     deploy:
       resources:
@@ -325,4 +333,7 @@ volumes:
 # =============================================
 networks:
   default:
+    driver: bridge
+  # Docker socket 代理专用网络：仅 app 与两个代理加入，防止其他容器直连 2375/2376
+  docker-socket-net:
     driver: bridge

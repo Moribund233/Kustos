@@ -254,10 +254,14 @@ class TestMetricsEndpoint:
         assert 'kustos_http_requests_total{method="GET",status="4xx"} 1' in text
 
     def test_health_docs_metrics_not_counted(self, test_client):
-        """/health /docs /openapi.json /metrics 均不计入（scope 统一裁决）"""
+        """/health /docs /openapi.json /metrics 均不计入（scope 统一裁决）。
+
+        文档默认关闭后 /openapi.json 变 404，仍是被排除的 4xx，断言口径不变。
+        """
         for _ in range(3):
             test_client.get("/health")
-        test_client.get("/openapi.json")
+        resp = test_client.get("/openapi.json")
+        assert resp.status_code in (200, 404)
         test_client.get("/metrics")
         r = test_client.get("/metrics")
         assert r.status_code == 200

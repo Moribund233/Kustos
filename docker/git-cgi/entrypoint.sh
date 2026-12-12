@@ -117,8 +117,9 @@ fi
 # 启动 fcgiwrap 并通过 spawn-fcgi 绑定到 TCP 端口
 # -a <address> -p <port>  绑定到 TCP 地址和端口
 # -n                      保持前台运行（容器主进程）
-# -C 4                     fork 4 个子进程处理并发请求
 # -f                      fcgiwrap 前台模式
+# -c 4                    fcgiwrap 的 4 个子进程（并发；原先用 spawn-fcgi 的
+#                         -C <chdir> 参数，既不并发也语义错误）
 
 log_info "Starting fcgiwrap on port $FCGI_PORT..."
 
@@ -126,5 +127,4 @@ exec "$SPAWN_FCGI_BIN" \
     -n \
     -a "0.0.0.0" \
     -p "$FCGI_PORT" \
-    -C 4 \
-    -- "$FCGIWRAP_BIN" -f
+    -- "$FCGIWRAP_BIN" -f -c 4

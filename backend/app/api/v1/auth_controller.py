@@ -122,8 +122,19 @@ async def verify_email(
     data: VerifyEmailRequest,
     db: AsyncSession = Depends(get_async_db),
 ):
-    """用邮件中的验证码完成邮箱验证。"""
-    return await email_token_service.verify_email(db, data.token)
+    """用邮件中的验证码完成邮箱验证。
+
+    若实例开启了「邮箱验证前置」（registration.require_email_verification），
+    验证成功后立即激活账号；默认关闭时仅消费令牌，不改变 is_active。
+    """
+    from app.core.config import get_config_value
+
+    user = await email_token_service.verify_email(db, data.token)
+    if get_config_value("registration", "require_email_verification", False):
+        if not user.is_active:
+            user.is_active = True
+            await db.flush()
+    return {"success": True}
 
 
 @router.post("/resend-verification", status_code=status.HTTP_202_ACCEPTED)

@@ -104,7 +104,10 @@ services:
       redis:
         condition: service_healthy
     networks:
+      # app 是唯一需要访问 Docker socket 代理的服务；保持 default 供
+      # postgres/redis/gateway/git-cgi 等正常通信（安全修复 B）。
       - default
+      - docker-socket-net
     deploy:
       resources:
         limits:
@@ -252,7 +255,7 @@ services:
       dockerfile: docker/gateway/Dockerfile
     container_name: kustos-gateway
     ports:
-      - "${KUSTOS_GATEWAY_PORT:-18090}:8000"
+      - "${KUSTOS_GATEWAY_HOST:-127.0.0.1}:${KUSTOS_GATEWAY_PORT:-18090}:8000"
     volumes:
       - ./docker/gateway/nginx.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro
       # Admin 白名单 Lua（/api/app/* 与 /grafana/* 共用），运行时读取
@@ -317,6 +320,8 @@ services:
   # 只读 Docker socket 代理 — 供 app 查询编排组件状态（admin 控制台）
   # 仅暴露 /containers* 的 GET，禁止一切写操作（POST=0），
   # 避免把 Docker 控制面直接交给应用容器。
+  # 安全修复 B：代理只挂私有网络 docker-socket-net，与 default 上的
+  # gateway/git-cgi/sshd/postgres 等隔离；2375/2376 不再对全栈容器可达。
   docker-socket-proxy:
     image: tecnativa/docker-socket-proxy:0.2.0
     container_name: kustos-docker-proxy
@@ -326,7 +331,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
-      - default
+      - docker-socket-net
     restart: unless-stopped
     deploy:
       resources:
@@ -349,7 +354,7 @@ services:
       - ./docker/docker-write-proxy/docker_write_acl.lua:/etc/nginx/docker_write_acl.lua:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
-      - default
+      - docker-socket-net
     restart: unless-stopped
     deploy:
       resources:
@@ -440,3 +445,9 @@ volumes:
     driver: local
   app-logs:
     driver: local
+
+# 安全修复 B：Docker socket 代理专用内网，仅 app 与两个代理加入。
+# default 网络上的 gateway/git-cgi/sshd/postgres/redis 等无法再直连 2375/2376。
+networks:
+  docker-socket-net:
+    driver: bridge

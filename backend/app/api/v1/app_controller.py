@@ -382,20 +382,19 @@ async def get_platform_stats_endpoint(db: AsyncSession = Depends(get_async_db)):
     """
     获取平台级公开统计
 
+    仅返回仓库数/提交数等非敏感聚合指标；用户规模（user_count）与进程
+    运行时长（uptime_seconds）属实例指纹，不再匿名对外公开（安全修复 G）。
+    前端未消费该端点（仅 schema 声明），去字段不破坏前端。
+
     Returns:
-        dict: 包含 repository_count, commit_count, user_count, uptime_seconds
+        dict: 包含 repository_count, commit_count
     """
-    from app.utils.request_stats import get_request_stats
     from app.services.collaboration import stats_service
 
     stats = await stats_service.get_platform_stats(db)
-    app_service = get_app_service()
-    requests_info = await get_request_stats().get_stats()
-    status = app_service.get_status(requests_info=requests_info)
-
     return {
-        **stats,
-        "uptime_seconds": status["uptime_seconds"],
+        "repository_count": stats["repository_count"],
+        "commit_count": stats["commit_count"],
     }
 
 

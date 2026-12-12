@@ -112,26 +112,38 @@ async def _check_public_access(
 async def _check_user_access(
     user: User, db: AsyncSession, owner_name: str, repo_name: str, is_write: bool
 ) -> Response:
-    """检查认证用户对仓库的访问权限"""
+    """检查认证用户对仓库的访问权限。
+
+    成功时回带 X-Git-Authenticated-User，供网关 auth_request_set 写入
+    FastCGI 的 REMOTE_USER（安全修复 H2：原先 REMOTE_USER 恒空，push 身份丢失）。
+    """
+    def _ok() -> Response:
+        return Response(
+            status_code=200,
+            headers={"X-Git-Authenticated-User": user.username},
+        )
+
     # 管理员完全放行
     if user.is_admin:
-        return Response(status_code=200)
+        return _ok()
 
     repo_path = f"{owner_name}/{repo_name}"
     stmt = select(Repository).filter(Repository.path == repo_path)
     result = await db.execute(stmt)
     repo = result.scalar_one_or_none()
     if not repo:
-        return Response(status_code=404, content="Repository not found")
+        # 仓库不存在时不能返回 404：nginx auth_request 只接受 2xx/401/403，
+        # 子请求 404 会被当作 unexpected status 并让客户端看到 500。
+        return Response(status_code=403, content="Repository not found")
 
     # 公开仓库读放行
     if repo.is_public and not is_write:
-        return Response(status_code=200)
+        return _ok()
 
     # 权限统一收口（core.permissions 矩阵）：读 → repo:read，推送 → repo:write
     action = Action.REPO_WRITE if is_write else Action.REPO_READ
     if await has_repo_action(db, user.id, repo.id, action):
-        return Response(status_code=200)
+        return _ok()
 
     return Response(
         status_code=403,
@@ -174,6 +186,8 @@ async def git_auth(request: Request, db: AsyncSession = Depends(get_async_db)):
                 content="User not found",
                 headers={"WWW-Authenticate": 'Basic realm="kustos", Bearer realm="kustos"'},
             )
+        # _check_user_access 的成功响应已带 X-Git-Authenticated-User，
+        # 供网关 auth_request_set 写入 REMOTE_USER（安全修复 H2）。
         return await _check_user_access(user, db, owner_name, repo_name, is_write)
 
     # 认证方式 2: Basic auth（用户名/密码）

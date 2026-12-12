@@ -112,14 +112,23 @@ flowchart LR
 
 ### 2.2 配置节与环境变量前缀
 
-`Config`（`backend/app/core/config.py`）包含 **19 个配置节**；`core/config_schema.py:SECTION_META` 另含无模型的遗留节 `system`（用于保持“整节拒绝”的错误文案）。
+`Config`（`backend/app/core/config.py`）包含 **20 个配置节**（新增 `registration` 注册防护）；`core/config_schema.py:SECTION_META` 另含无模型的遗留节 `system`（用于保持“整节拒绝”的错误文案）。
 
 | 节 | 环境变量前缀 | 关键字段 | 可写/热生效 |
 | --- | --- | --- | --- |
 | `server` | 无显式前缀（字段名大写：`HOST`/`PORT`/…） | host/port/reload/log_level | 可写；host/port/log_level 重启生效 |
 | `gunicorn` | 无显式前缀 | workers/worker_class/timeout/… | 可写；全部重启生效 |
-| `app` | `KUSTOS_APP_` | title/description/version/debug/slow_request_threshold_ms | 不可写；debug 走专用端点 |
+| `app` | `KUSTOS_APP_` | title/description/version/debug/slow_request_threshold_ms/openapi_url/docs_url/redoc_url | 不可写；debug 走专用端点；三个文档 URL 默认空=关闭 |
 | `cors` | 无显式前缀 | allow_origins/methods/headers | 可写；重启生效（实际由 Nginx） |
+| `registration` | `KUSTOS_REGISTRATION_` | rate_limit_* / captcha_* / require_email_verification | 可写；重启生效。CAPTCHA 回调地址由 `KUSTOS_REGISTRATION_CAPTCHA_URL` 注入，不入配置表 |
+
+自助注册防护（`registration` 节）与安全头/文档口径：
+- 按 IP 限流默认开（5 次/60s），Redis 不可用时 fail-open 并告警；
+- `captcha_enabled` / `require_email_verification` 默认关；开启前需分别配好回调与 SMTP，
+  否则不会把正常注册入口卡死（SMTP 未配时验证前置自动退回 active）。
+- `/docs`、`/redoc`、`/openapi.json` 生产默认关闭：应用侧 `app.*_url` 留空，网关 404；
+  临时开放需同时配置应用路径并删除网关对应 404 location，然后重启 app + reload 网关。
+- 安全响应头（含 CSP、HSTS）统一由网关下发，后端 `ObservabilityMiddleware` 的头输出已关闭。
 | `storage` | `KUSTOS_STORAGE_` | repo_root/upload_root/max_repo_size/max_file_size/上传上限 | 可写；路径键保护+重启 |
 | `security` | `KUSTOS_SECURITY_` | secret_key/token TTL/算法/撤销 TTL/HSTS | 不可写 |
 | `logging` | 无显式前缀 | audit_log_*/log_keep_days/activity_keep_days/retention_interval_hours/agent_steps_keep_days | 不可写 |

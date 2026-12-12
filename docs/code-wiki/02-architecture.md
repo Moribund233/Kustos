@@ -254,7 +254,7 @@ FastAPI 侧的依赖工厂在 `api/guards.py`：
 
 | 关注点 | 唯一入口 | 说明 |
 | --- | --- | --- |
-| 配置 | `core/config.py` + `config_schema.py` | 19 个配置节；DB 热轮询 5s；密钥密文表 |
+| 配置 | `core/config.py` + `config_schema.py` | 20 个配置节；DB 热轮询 5s；密钥密文表 |
 | 权限 | `core/permissions.py` + `api/guards.py` | Action 矩阵在 core（纯策略）；FastAPI 依赖工厂在 api |
 | 异常 | `core/exception.py` + `utils/exception_handler.py` | 状态码 + `error_code` + i18n |
 | 日志 | `utils/logging.py` | `logs/<date>/{app,error,audit}.log` + WS 实时 |

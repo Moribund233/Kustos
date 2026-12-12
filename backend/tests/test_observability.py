@@ -78,10 +78,11 @@ class TestSecurityHeaders:
         assert r.status_code == 200
         assert r.headers["X-Content-Type-Options"] == "nosniff"
         assert r.headers["X-Frame-Options"] == "DENY"
-        assert r.headers["X-XSS-Protection"] == "1; mode=block"
+        # X-XSS-Protection 已废弃，网关统一安全头不再下发它
+        assert "X-XSS-Protection" not in r.headers
         assert r.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
         assert "camera=()" in r.headers["Permissions-Policy"]
-        # HSTS 默认关闭（由 app.py 按 debug 决定）
+        # HSTS 默认关闭（现由网关按 $scheme 统一在 https 上下发）
         assert "Strict-Transport-Security" not in r.headers
 
     def test_hsts_enabled_when_requested(self):

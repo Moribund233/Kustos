@@ -65,11 +65,13 @@ def test_service_availability():
     assert_status(r, 200, "GET /health -> 200")
     check("health 返回 healthy", r.json().get("status") == "healthy")
 
+    # 交互式 API 文档生产默认关闭（安全修复 D）：直接返回 404 即符合预期。
+    # 如需在 dev 验证文档，设置 KUSTOS_APP_DOCS_URL=/docs 等环境变量后重启。
     r = request("GET", "/docs")
-    assert_status(r, 200, "GET /docs -> 200")
+    assert_status(r, 404, "GET /docs -> 404")
 
     r = request("GET", "/openapi.json")
-    assert_status(r, 200, "GET /openapi.json -> 200")
+    assert_status(r, 404, "GET /openapi.json -> 404")
 
 
 # ── 2. 注册 → 登录 → Token 认证 ──────────────────────────

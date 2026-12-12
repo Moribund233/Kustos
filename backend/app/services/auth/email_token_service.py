@@ -148,9 +148,13 @@ async def request_password_reset(db: AsyncSession, email: str) -> dict:
 
 
 async def request_verification(db: AsyncSession, email: str) -> dict:
-    """注册后发送验证邮件；无对应用户时静默跳过。"""
+    """注册后发送验证邮件；无对应用户时静默跳过。
+
+    开启「邮箱验证前置」时账号初始为 is_active=False，此处仍须发码，
+    用户才能自助验证并激活，否则注册会被永久锁死。
+    """
     user = await _find_user_by_email(db, email)
-    if user is not None and user.is_active:
+    if user is not None:
         token = await issue_token(db, user, PURPOSE_VERIFY)
         await _send_code(db, user, PURPOSE_VERIFY, token)
     return dict(_GENERIC_MESSAGE)
@@ -179,7 +183,6 @@ async def reset_password(db: AsyncSession, token: str, new_password: str) -> dic
     return {"message": "Password reset successfully"}
 
 
-async def verify_email(db: AsyncSession, token: str) -> dict:
-    """消费验证令牌；令牌消费记录即验证凭据。"""
-    await consume_token(db, token, PURPOSE_VERIFY)
-    return {"success": True}
+async def verify_email(db: AsyncSession, token: str) -> User:
+    """消费验证令牌并返回其所属用户，供「邮箱验证前置」流程激活账号。"""
+    return await consume_token(db, token, PURPOSE_VERIFY)

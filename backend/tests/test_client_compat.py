@@ -32,6 +32,22 @@ class TestClientCompat:
         # 服务端版本与 API 契约版本是两件事，都要给出
         assert body["server_version"]
 
+    def test_server_version_not_leaked_by_default(self, test_client, monkeypatch):
+        """公开面默认只回传契约版本，不泄露真实应用版本（安全修复 G）"""
+        monkeypatch.delenv("KUSTOS_CLIENT_COMPAT_EXPOSE_VERSION", raising=False)
+        body = self._get(test_client).json()
+        assert body["server_version"] == body["api_version"] == "v1"
+
+    def test_expose_version_only_when_explicitly_enabled(self, test_client, monkeypatch):
+        """显式开启开关后才回传配置里的真实版本（内网部署需要时）"""
+        monkeypatch.setenv("KUSTOS_CLIENT_COMPAT_EXPOSE_VERSION", "1")
+        monkeypatch.setattr(
+            "app.api.v1.client_compat_controller.get_config",
+            lambda: type("C", (), {"app": type("A", (), {"version": "9.9.9"})()})(),
+        )
+        body = self._get(test_client).json()
+        assert body["server_version"] == "9.9.9"
+
     def test_lists_feature_flags(self, test_client):
         """特性开关让客户端按能力降级，而不是按版本号猜"""
         body = self._get(test_client).json()
