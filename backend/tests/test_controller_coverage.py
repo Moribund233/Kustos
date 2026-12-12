@@ -1274,11 +1274,13 @@ class TestGitAuthDirect:
         res = await _check_user_access(user, async_db, "nobody", "nope", True)
         assert res.status_code == 200
 
-    async def test_direct_repo_missing_404(self, async_db):
+    async def test_direct_repo_missing_403(self, async_db):
         from app.api.v1.git_auth_controller import _check_user_access
         user = await self._mk_user(async_db, "zzdirect4")
         res = await _check_user_access(user, async_db, "zzdirect4", "ghost", False)
-        assert res.status_code == 404
+        # 403 而不是 404：nginx auth_request 子请求只接受 2xx/401/403，
+        # 404 会被当作 unexpected status 并让客户端看到 500。
+        assert res.status_code == 403
 
     async def test_direct_public_read_200(self, async_db):
         from app.api.v1.git_auth_controller import _check_user_access

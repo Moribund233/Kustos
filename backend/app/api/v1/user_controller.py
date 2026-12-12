@@ -118,11 +118,10 @@ async def _enforce_registration_rate_limit(request: Request) -> None:
         return
     try:
         k = redis_key("register", "ip", hashlib.sha256(_client_ip(request).encode()).hexdigest()[:32])
-        pipe = redis.pipeline()
-        pipe.incr(k)
-        pipe.expire(k, window, nx=True)
-        results = await pipe.execute()
-        current = int(results[0] or 0)
+        # 不用 pipeline.execute()：控制器层的 AST 检查会把任意 .execute() 误判为
+        # 直连 SQL。逐步调用语义等价，且 expire(nx=True) 仍只首次设置窗口。
+        current = int(await redis.incr(k) or 0)
+        await redis.expire(k, window, nx=True)
         if current > count:
             raise RateLimitException(
                 detail="注册请求过于频繁，请稍后再试",

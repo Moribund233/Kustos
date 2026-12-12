@@ -275,6 +275,27 @@ ERROR_MESSAGES: dict[str, dict[str, str]] = {
         LOCALE_ZH: "Git hook API 未启用（未配置 KUSTOS_GIT_HOOK_SECRET）",
         LOCALE_EN: "Git hook API disabled (KUSTOS_GIT_HOOK_SECRET not configured)",
     },
+    # ---- 自助注册限流 / 可选验证码 ----
+    "register_rate_limited": {
+        LOCALE_ZH: "注册请求过于频繁，请稍后再试",
+        LOCALE_EN: "Too many registration attempts, please try again later",
+    },
+    "captcha_not_configured": {
+        LOCALE_ZH: "注册验证码未配置",
+        LOCALE_EN: "Registration CAPTCHA is not configured",
+    },
+    "captcha_bad_url": {
+        LOCALE_ZH: "注册验证码地址不合法",
+        LOCALE_EN: "Invalid registration CAPTCHA URL",
+    },
+    "captcha_required": {
+        LOCALE_ZH: "请完成验证码",
+        LOCALE_EN: "Please complete the CAPTCHA",
+    },
+    "captcha_failed": {
+        LOCALE_ZH: "验证码校验失败",
+        LOCALE_EN: "CAPTCHA verification failed",
+    },
 
     # =========================================================
     # 仓库 / 分支 / 提交 / 文件浏览
